@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   BarChart3,
@@ -15,6 +15,7 @@ import type { LucideIcon } from 'lucide-react';
 
 import { db } from '@/lib/db';
 import { useFilteredExamples, type ExampleFilters } from '@/lib/hooks';
+import { useRouteProjectId } from '@/lib/projectRoute';
 import { countTokensFor } from '@/lib/workerClient';
 import { cn, fmtNum } from '@/lib/utils';
 import { DATASET_TYPES, SPLITS } from '@/engine/types';
@@ -92,7 +93,7 @@ function pctLabel(n: number, total: number): string {
 }
 
 export function AnalyticsPage() {
-  const { projectId } = useParams<{ projectId: string }>();
+  const projectId = useRouteProjectId();
   const data = useFilteredExamples(projectId, NO_FILTERS, PAGE);
   const [computing, setComputing] = useState(false);
 

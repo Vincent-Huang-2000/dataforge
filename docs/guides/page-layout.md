@@ -34,7 +34,7 @@
 | `/p/:projectId/analytics` | 分析页 | 项目工作台 |
 | `/p/:projectId/export` | 导出页 | 项目工作台 |
 
-`/p/:projectId` 默认跳转至数据页。未知路由跳转至项目主页。
+`/p/:projectId` 默认跳转至数据页。`:projectId` 是项目 ID 的可逆路径段：字母、数字、`_`、`-` 保持原样（UUID 旧链接不变），其余 UTF-16 码元各写成 `~` 加四位十六进制。项目链接用 `src/lib/projectRoute.ts` 构造，读取参数后还原为原始 ID 再查库；文件和数据库始终保留原始 ID。未知路由跳转至项目主页。
 
 ---
 

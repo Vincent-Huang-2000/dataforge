@@ -9,11 +9,12 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { DATASET_TYPES } from '@/engine/types';
 import { useFilteredDataset, useProject, type ExampleFilters } from '@/lib/hooks';
 import { addExample } from '@/lib/mutations';
+import { useRouteProjectId } from '@/lib/projectRoute';
 import { DEFAULT_INSPECTOR_DOCK_WIDTH, useUiStore } from '@/lib/store';
 import { withUndo } from '@/lib/undo';
 import { cn, fmtNum } from '@/lib/utils';
@@ -69,7 +70,7 @@ function writeFiltersToParams(prev: URLSearchParams, f: ExampleFilters): URLSear
 }
 
 export function DatasetPage() {
-  const { projectId } = useParams<{ projectId: string }>();
+  const projectId = useRouteProjectId();
   const [searchParams, setSearchParams] = useSearchParams();
   const project = useProject(projectId);
 

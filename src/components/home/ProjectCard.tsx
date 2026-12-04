@@ -11,6 +11,7 @@ import { getModel } from '@/engine/registry';
 import { deleteProjectCascade } from '@/lib/db';
 import { updateProject } from '@/lib/mutations';
 import { downloadProjectFile, useIsSavingProjectFile } from '@/lib/projectFiles';
+import { projectPath } from '@/lib/projectRoute';
 import { fmtNum, fmtRelativeTime } from '@/lib/utils';
 import { TypeBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -75,7 +76,7 @@ export function ProjectCard({
       <article className="panel group hover:border-hairline-strong relative flex h-full flex-col gap-2 p-3 transition-colors duration-150">
         <div className="flex items-start justify-between gap-2">
           <Link
-            to={`/p/${project.id}/data`}
+            to={projectPath(project.id, 'data')}
             className="focus-visible:after:outline-accent min-w-0 flex-1 outline-none after:absolute after:inset-0 after:rounded-(--radius-panel) after:content-[''] focus-visible:after:outline"
           >
             <h3 className="text-ink group-hover:text-accent truncate text-sm font-semibold transition-colors duration-100">

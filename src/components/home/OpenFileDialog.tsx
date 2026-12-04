@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import type { DatasetType, ImportResult } from '@/engine/types';
 import { inferDatasetType } from '@/engine/convert';
 import { createProject, createProjectWithExamples } from '@/lib/mutations';
+import { projectPath } from '@/lib/projectRoute';
 import { importFileToProject, type ImportPhase } from '@/lib/workerClient';
 import { fmtBytes, fmtNum, isQuotaError } from '@/lib/utils';
 import { PHASE_LABELS } from '@/components/import/fileTypes';
@@ -103,13 +104,13 @@ export function OpenFileDialog({ file, onClose }: { file: File | null; onClose: 
         const project = await createProjectWithExamples(input, stage.result.examples);
         toast.success(`Opened "${project.name}" with ${fmtNum(exampleCount)} examples`);
         onClose();
-        navigate(`/p/${project.id}/data`);
+        navigate(projectPath(project.id, 'data'));
       } else {
         const project = await createProject(input);
         toast.success(`Project "${project.name}" created`);
         onClose();
         // ImportPage picks the document up from router state.
-        navigate(`/p/${project.id}/import`, {
+        navigate(projectPath(project.id, 'import'), {
           state: { doc: { text: stage.text, title: stage.title } },
         });
       }

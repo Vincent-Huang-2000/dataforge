@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { Scale } from 'lucide-react';
 import type { Job } from '@/engine/types';
 import { judgeExamples } from '@/lib/ai/judge';
+import { projectPath } from '@/lib/projectRoute';
 import { fmtNum } from '@/lib/utils';
 import type { ProviderSelection } from '@/components/shared/ProviderModelPicker';
 import { Button } from '@/components/ui/Button';
@@ -38,7 +39,7 @@ export function JudgeSection({
       toast.success(
         <span>
           Scored {fmtNum(final.done)} examples.{' '}
-          <Link to={`/p/${projectId}/quality`} className="text-accent hover:underline">
+          <Link to={projectPath(projectId, 'quality')} className="text-accent hover:underline">
             Open quality
           </Link>
         </span>,

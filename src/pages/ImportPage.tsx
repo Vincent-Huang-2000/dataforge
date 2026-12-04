@@ -8,8 +8,9 @@
  * state), which lands here with the Document tab already selected.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLocation, useParams } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
+import { useRouteProjectId } from '@/lib/projectRoute';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { FileDrop } from '@/components/import/FileDrop';
 import { PasteImport } from '@/components/import/PasteImport';
@@ -24,7 +25,7 @@ interface ImportRouteState {
 }
 
 export function ImportPage() {
-  const { projectId } = useParams<{ projectId: string }>();
+  const projectId = useRouteProjectId();
   const location = useLocation();
   const handedDoc = (location.state as ImportRouteState | null)?.doc ?? null;
   const [tab, setTab] = useState<ImportTab>(handedDoc ? 'document' : 'file');

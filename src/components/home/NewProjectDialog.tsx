@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { DatasetType } from '@/engine/types';
 import { createProject } from '@/lib/mutations';
+import { projectPath } from '@/lib/projectRoute';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Controls';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/Dialog';
@@ -53,7 +54,7 @@ export function NewProjectDialog({
       });
       toast.success(`Project "${project.name}" created`);
       onOpenChange(false);
-      navigate(`/p/${project.id}/import`);
+      navigate(projectPath(project.id, 'import'));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to create project');
       setCreating(false);

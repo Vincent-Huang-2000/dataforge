@@ -31,6 +31,7 @@ import { Dialog, DialogContent } from '@/components/ui/Dialog';
 import { TypeBadge } from '@/components/ui/Badge';
 import { Kbd } from '@/components/ui/Controls';
 import { useProjects } from '@/lib/hooks';
+import { decodeProjectIdParam, projectPath } from '@/lib/projectRoute';
 import { useUiStore } from '@/lib/store';
 import { redo, undo, useUndoStore } from '@/lib/undo';
 import { cn } from '@/lib/utils';
@@ -88,7 +89,7 @@ export function CommandPalette() {
   const redoStack = useUndoStore((s) => s.redoStack);
   const navigate = useNavigate();
   const match = useMatch('/p/:projectId/*');
-  const projectId = match?.params.projectId;
+  const projectId = decodeProjectIdParam(match?.params.projectId);
   const [search, setSearch] = useState('');
 
   const lastUndo = undoStack[undoStack.length - 1]?.label;
@@ -140,7 +141,7 @@ export function CommandPalette() {
                     key={page.route}
                     value={`nav-${page.route}`}
                     keywords={[page.label]}
-                    onSelect={() => run(() => navigate(`/p/${projectId}/${page.route}`))}
+                    onSelect={() => run(() => navigate(projectPath(projectId, page.route)))}
                   >
                     <page.icon aria-hidden="true" />
                     <span>{page.label}</span>
@@ -171,7 +172,7 @@ export function CommandPalette() {
                     key={project.id}
                     value={`project-${project.id}`}
                     keywords={[project.name]}
-                    onSelect={() => run(() => navigate(`/p/${project.id}/data`))}
+                    onSelect={() => run(() => navigate(projectPath(project.id, 'data')))}
                   >
                     <Folder aria-hidden="true" />
                     <span className="truncate">{project.name}</span>

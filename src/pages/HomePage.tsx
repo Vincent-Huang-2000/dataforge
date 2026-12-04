@@ -23,6 +23,7 @@ import {
   type ProjectFileChoice,
   type ProjectFileSummary,
 } from '@/lib/mutations';
+import { projectPath } from '@/lib/projectRoute';
 import { cn, fmtNum, isQuotaError } from '@/lib/utils';
 import { readProjectFile } from '@/lib/workerClient';
 import { SiteHeader } from '@/components/layout/SiteHeader';
@@ -99,7 +100,7 @@ export function HomePage() {
       });
       await bulkAddExamples(buildDemoExamples(project.id));
       toast.success('Demo project ready');
-      navigate(`/p/${project.id}/data`);
+      navigate(projectPath(project.id, 'data'));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to create the demo project');
       setCreatingDemo(false);
@@ -125,7 +126,7 @@ export function HomePage() {
       const result = await importProjectFile(file, choice);
       if (activeFile.current !== operation) return;
       if (result.kind === 'opened') {
-        navigate(`/p/${encodeURIComponent(result.projectId)}/data`);
+        navigate(projectPath(result.projectId, 'data'));
         toast.success('Project file opened');
         return;
       }

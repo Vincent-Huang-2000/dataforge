@@ -11,7 +11,7 @@
  * the spinner shows before a long synchronous build.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Download, PackageOpen, Upload } from 'lucide-react';
 
@@ -26,6 +26,7 @@ import {
   projectForExportRoute,
   useIsSavingProjectFile,
 } from '@/lib/projectFiles';
+import { useRouteProjectId } from '@/lib/projectRoute';
 import { cn, fmtBytes, fmtNum } from '@/lib/utils';
 
 import { Button, buttonVariants } from '@/components/ui/Button';
@@ -108,7 +109,7 @@ function nextPaint(): Promise<void> {
 }
 
 export function ExportPage() {
-  const { projectId } = useParams<{ projectId: string }>();
+  const projectId = useRouteProjectId();
   const project = projectForExportRoute(projectId, useProject(projectId));
   const data = useFilteredExamples(projectId, NO_FILTERS, PAGE);
 
