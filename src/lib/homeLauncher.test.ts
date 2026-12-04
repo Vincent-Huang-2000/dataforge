@@ -12,7 +12,7 @@ const summary = { id: 'A', name: 'Support', modifiedAt: 10, exampleCount: 0 };
 const conflict: NativeFileAction = {
   kind: 'conflict',
   busy: false,
-  local: summary,
+  local: { ...summary, changeToken: null },
   incoming: summary,
   file: {
     format: 'dataforge-project',

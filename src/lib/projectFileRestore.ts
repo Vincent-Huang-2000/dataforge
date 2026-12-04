@@ -3,6 +3,7 @@ import Dexie from 'dexie';
 import type { ProjectFileV1, ProjectSnapshot } from '@/engine/projectFile';
 import type { Example, Project } from '@/engine/types';
 import { db, getProjectExampleCount } from '@/lib/db';
+import { projectChangeKey } from '@/lib/projectChanges';
 
 export interface ProjectFileSummary {
   id: string;
@@ -11,11 +12,16 @@ export interface ProjectFileSummary {
   exampleCount: number;
 }
 
+export interface LocalProjectFileSummary extends ProjectFileSummary {
+  /** Browser-local witness; older projects without a token start at null. */
+  changeToken: string | null;
+}
+
 export type ProjectFileChoice =
-  { kind: 'open' } | { kind: 'copy' } | { kind: 'replace'; local: ProjectFileSummary };
+  { kind: 'open' } | { kind: 'copy' } | { kind: 'replace'; local: LocalProjectFileSummary };
 
 type ImportResult =
-  { kind: 'opened'; projectId: string } | { kind: 'conflict'; local: ProjectFileSummary };
+  { kind: 'opened'; projectId: string } | { kind: 'conflict'; local: LocalProjectFileSummary };
 
 const BATCH_SIZE = 5000;
 
@@ -25,22 +31,27 @@ export function summarizeSnapshot({ project, examples }: ProjectSnapshot): Proje
   return { id: project.id, name: project.name, modifiedAt, exampleCount: examples.length };
 }
 
-async function localSummary({ id, name, updatedAt }: Project): Promise<ProjectFileSummary> {
-  const [exampleCount, latestKey] = await Promise.all([
+async function localSummary({ id, name, updatedAt }: Project): Promise<LocalProjectFileSummary> {
+  const [exampleCount, latestKey, token] = await Promise.all([
     getProjectExampleCount(id),
     db.examples.where('[projectId+updatedAt]').between([id, -Infinity], [id, Infinity]).lastKey(),
+    db.settings.get(projectChangeKey(id)),
   ]);
   // The compound index supplies [projectId, updatedAt] without loading message bodies.
   const latestExampleAt = (latestKey as [string, number] | undefined)?.[1] ?? updatedAt;
-  return { id, name, modifiedAt: Math.max(updatedAt, latestExampleAt), exampleCount };
+  return {
+    id, name, modifiedAt: Math.max(updatedAt, latestExampleAt), exampleCount,
+    changeToken: typeof token?.value === 'string' ? token.value : null,
+  };
 }
 
-function sameSummary(current: ProjectFileSummary, confirmed: ProjectFileSummary): boolean {
+function sameSummary(current: LocalProjectFileSummary, confirmed: LocalProjectFileSummary): boolean {
   return (
     current.id === confirmed.id &&
     current.name === confirmed.name &&
     current.modifiedAt === confirmed.modifiedAt &&
-    current.exampleCount === confirmed.exampleCount
+    current.exampleCount === confirmed.exampleCount &&
+    current.changeToken === confirmed.changeToken
   );
 }
 
@@ -98,7 +109,7 @@ export function importProjectFile(
   file: ProjectFileV1,
   choice: ProjectFileChoice = { kind: 'open' },
 ): Promise<ImportResult> {
-  return db.transaction('rw', [db.projects, db.examples, db.jobs], async () => {
+  return db.transaction('rw', [db.projects, db.examples, db.jobs, db.settings], async () => {
     if (choice.kind === 'copy') return { kind: 'opened', projectId: await copyProject(file) };
 
     const projectId = file.project.id;

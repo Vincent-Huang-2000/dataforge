@@ -1,5 +1,5 @@
 import type { ProjectFileV1 } from '@/engine/projectFile';
-import type { ProjectFileSummary } from '@/lib/mutations';
+import type { LocalProjectFileSummary, ProjectFileSummary } from '@/lib/mutations';
 
 type FileRead = { kind: 'reading'; file: File };
 
@@ -8,7 +8,7 @@ export type NativeFileAction =
   | {
       kind: 'conflict';
       file: ProjectFileV1;
-      local: ProjectFileSummary;
+      local: LocalProjectFileSummary;
       incoming: ProjectFileSummary;
       busy: boolean;
     };

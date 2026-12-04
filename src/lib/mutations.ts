@@ -9,6 +9,7 @@ import type { DatasetType, Example, Message, Project, SplitName } from '@/engine
 export {
   importProjectFile,
   summarizeSnapshot,
+  type LocalProjectFileSummary,
   type ProjectFileChoice,
   type ProjectFileSummary,
 } from '@/lib/projectFileRestore';

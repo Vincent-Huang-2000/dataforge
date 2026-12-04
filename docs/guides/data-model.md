@@ -207,6 +207,8 @@ pretrain 选择"单条 assistant 消息"而非独立 `text` 字段，是为了�
 
 `meta` 和工具 `parameters` 保留任意 JSON 键。保存时，主线程先检查这两个字段，避免结构化克隆丢弃符号键，或让函数值只报克隆错误而没有字段位置。Worker 校验完整结构并编解码 JSON；只有快照无法发送给 Worker 时，主线程才检查其余字段以定位错误。新增或修改 `types.ts` 中的规范字段时，同步检查 V1 编解码和 `src/engine/projectFile.test.ts` 的往返用例。
 
+覆盖确认另有本机变更标记，不是 `Project` / `Example` 字段。`src/lib/projectChanges.ts` 在同一次 IndexedDB 事务中为写入的项目（含样本的归属项目）更新标记；删除样本由条数变化识别。即使 undo 恢复了旧时间戳，覆盖事务也能识别失效的确认。标记使用 `settings` 的独立复合键，不进入 `.dfproject` 或 V2 全量备份。旧项目没有标记也可直接打开，无需迁移或为比对加载正文。
+
 ---
 
 ## 6. 维护约定：改动一处要同步的清单

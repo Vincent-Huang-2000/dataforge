@@ -57,7 +57,7 @@
 | 项目卡片 | `ProjectCard` | 一个项目的入口；点击进入其数据页。卡片菜单依次提供 Rename、Save project file、Delete。保存会下载该项目的 `.dfproject` 文件，空项目也可保存。 |
 | 新建项目对话框 | `NewProjectDialog` | 填写项目名称、描述、数据集类型（SFT / DPO / KTO / RL / PT）及可选目标模型；创建后进入该项目的导入页。 |
 | 打开文件对话框 | `OpenFileDialog` | 从数据文件（含导出 ZIP）新建项目：文件先经引擎 worker 解析、识别、转换，再显示识别格式、样本数、警告/错误和前几条样本；项目名取自文件名，数据集类型按转换结果中最多的样本类型预选，目标模型可选。确认后项目与样本在同一事务内写入并进入数据页。文档文件（PDF/DOCX/MD/TXT）只创建空项目，随后进入导入页的文档标签页并带上文档内容。 |
-| 项目文件冲突对话框 | `ProjectFileConflictDialog` | **Project already exists on this device** 并列显示 Local project / File version 的名称、绝对修改时间（本地时区，取项目与样本的最新修改时间）和样本数。默认聚焦 **Cancel**；取消、关闭或 Esc 均不写入，焦点回到主页 **Open file**。**Keep both** 保留原件并打开独立副本；**Replace local project** 替换项目资料和整组样本，文件中没有的本机样本与编辑会被移除，空快照会清空样本。写入时所有按钮（含右上角关闭）禁用。若本机摘要已变，需重新选择；有进行中任务时不能替换，仍可保留两份。 |
+| 项目文件冲突对话框 | `ProjectFileConflictDialog` | **Project already exists on this device** 并列显示 Local project / File version 的名称、绝对修改时间（本地时区，取项目与样本的最新修改时间）和样本数。默认聚焦 **Cancel**；取消、关闭或 Esc 均不写入，焦点回到主页 **Open file**。**Keep both** 保留原件并打开独立副本；**Replace local project** 替换项目资料和整组样本，文件中没有的本机样本与编辑会被移除，空快照会清空样本。写入时所有按钮（含右上角关闭）禁用。目标项目在确认前被修改时，即使名称、时间和条数未变（例如撤销标记），也需重新选择；其他项目的修改不影响本次确认。有进行中任务时不能替换，仍可保留两份。 |
 | 项目字段 | `ProjectFields`（`DatasetTypeField`、`TargetModelField`） | 新建项目与打开文件两个对话框共用的数据集类型和目标模型选择器。 |
 
 ### 2.2 设置页（`SettingsPage`）

@@ -3,9 +3,10 @@ import Dexie from 'dexie';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectFileV1 } from '@/engine/projectFile';
 import { createExample, type Example, type Job, type Project } from '@/engine/types';
-import { bulkAddExamples, db, getProjectSnapshot } from '@/lib/db';
+import { bulkAddExamples, DataForgeDB, db, getBackupSettings, getProjectSnapshot } from '@/lib/db';
 import { importProjectFile, setFlagged, summarizeSnapshot } from '@/lib/mutations';
 import { downloadProjectFile, projectFileName, projectForExportRoute } from '@/lib/projectFiles';
+import { undo, useUndoStore, withUndo } from '@/lib/undo';
 import * as workerClient from '@/lib/workerClient';
 
 function p(id: string): Project {
@@ -40,8 +41,15 @@ async function seed(project: Project, examples: Example[]) {
   await db.examples.bulkAdd(examples);
 }
 
+async function confirmLocal(file: ProjectFileV1) {
+  const result = await importProjectFile(file);
+  if (result.kind !== 'conflict') throw new Error('Expected an existing local project');
+  return result.local;
+}
+
 afterEach(async () => {
   vi.restoreAllMocks();
+  useUndoStore.getState().clear();
   await db.delete({ disableAutoOpen: false });
 });
 
@@ -150,7 +158,7 @@ describe('importProjectFile', () => {
     expect(results).toContainEqual({ kind: 'opened', projectId: 'A' });
     expect(results).toContainEqual({
       kind: 'conflict',
-      local: { id: 'A', name: '客服对话', modifiedAt: 20, exampleCount: 1 },
+      local: expect.objectContaining({ id: 'A', name: '客服对话', modifiedAt: 20, exampleCount: 1 }),
     });
     expect(await getProjectSnapshot('A')).toEqual({
       project: file.project,
@@ -173,15 +181,15 @@ describe('importProjectFile', () => {
     const marked = e('marked', 'A', { flagged: true, updatedAt: 50 });
     await seed(project, [marked]);
     const file = f({ ...p('A'), updatedAt: 80 }, [e('marked', 'A')]);
-    const local = { id: 'A', name: '本机新名', modifiedAt: 50, exampleCount: 1 };
+    const local = await confirmLocal(file);
 
-    expect(await importProjectFile(file)).toEqual({ kind: 'conflict', local });
+    expect(local).toMatchObject({ id: 'A', name: '本机新名', modifiedAt: 50, exampleCount: 1 });
     expect(await getProjectSnapshot('A')).toEqual({ project, examples: [marked] });
 
     await db.examples.update(marked.id, { updatedAt: 60 });
-    expect(await importProjectFile(file, { kind: 'replace', local })).toEqual({
+    expect(await importProjectFile(file, { kind: 'replace', local })).toMatchObject({
       kind: 'conflict',
-      local: { ...local, modifiedAt: 60 },
+      local: { id: 'A', name: '本机新名', modifiedAt: 60, exampleCount: 1 },
     });
     expect(await getProjectSnapshot('A')).toEqual({
       project,
@@ -194,7 +202,7 @@ describe('importProjectFile', () => {
     const examples = [e('older', 'A')];
     await seed(project, examples);
     const file = f({ ...project, name: '文件版本' }, [e('new', 'A')]);
-    const local = { id: 'A', name: '客服对话', modifiedAt: 40, exampleCount: 1 };
+    const local = await confirmLocal(file);
     for (const changed of [{ id: 'B' }, { name: '旧名字' }, { exampleCount: 0 }]) {
       const result = await importProjectFile(file, {
         kind: 'replace',
@@ -205,11 +213,103 @@ describe('importProjectFile', () => {
     expect(await getProjectSnapshot('A')).toEqual({ project, examples });
   });
 
+  it('requires fresh confirmation after undo even with identical visible details', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(50);
+    const project = { ...p('A'), updatedAt: 100 };
+    const original = e('local-only', 'A');
+    await seed(project, [original]);
+    await seed(p('B'), [e('other', 'B')]);
+    await withUndo('Flag', [original.id], () => setFlagged([original.id], true));
+    const file = f(project, []);
+    const local = await confirmLocal(file);
+    expect((await db.examples.get(original.id))?.flagged).toBe(true);
+
+    expect(await undo()).toBe('Flag');
+    const fresh = await importProjectFile(file, { kind: 'replace', local });
+    expect(fresh.kind).toBe('conflict');
+    if (fresh.kind !== 'conflict') throw new Error('The unconfirmed version was replaced');
+    const visible = { id: 'A', name: project.name, modifiedAt: 100, exampleCount: 1 };
+    expect(local).toMatchObject(visible);
+    expect(fresh.local).toMatchObject(visible);
+    expect(await getProjectSnapshot('A')).toEqual({ project, examples: [original] });
+
+    const otherTab = new DataForgeDB();
+    try {
+      await otherTab.examples.update('other', { reviewed: true });
+      expect(await importProjectFile(file, { kind: 'replace', local: fresh.local })).toEqual({
+        kind: 'opened', projectId: 'A',
+      });
+    } finally {
+      otherTab.close();
+    }
+    expect(await getProjectSnapshot('A')).toEqual({ project, examples: [] });
+    expect((await db.examples.get('other'))?.reviewed).toBe(true);
+  });
+
+  it('detects timestamp-preserving metadata writes from a second connection and consumes a confirmation once', async () => {
+    const project = p('A');
+    const original = e('row', 'A', { meta: { annotation: new Map([['review', 1]]) } });
+    await seed(project, [original]);
+    const file = f(project, [e('row', 'A')]);
+    const local = await confirmLocal(file);
+    const otherTab = new DataForgeDB();
+    try {
+      await otherTab.examples.update('row', { meta: { annotation: new Map([['review', 2]]) } });
+    } finally {
+      otherTab.close();
+    }
+    const fresh = await importProjectFile(file, { kind: 'replace', local });
+    expect(fresh.kind).toBe('conflict');
+    if (fresh.kind !== 'conflict') throw new Error('The newer annotation was lost');
+    expect((await db.examples.get('row'))?.meta.annotation).toEqual(new Map([['review', 2]]));
+
+    const replace = () => importProjectFile(file, { kind: 'replace', local: fresh.local });
+    const results = await Promise.all([replace(), replace()]);
+    expect(results.map(({ kind }) => kind).sort()).toEqual(['conflict', 'opened']);
+    expect(await getProjectSnapshot('A')).toEqual({ project, examples: file.examples });
+  });
+
+  it('opens pre-token records without a migration and keeps local bookkeeping out of both formats', async () => {
+    const project = p('__proto__');
+    const row = e('row', project.id);
+    await db.open();
+    // Previous versions used these same stores and wrote no companion settings.
+    const tx = db.backendDB().transaction(['projects', 'examples'], 'readwrite');
+    tx.objectStore('projects').add(project);
+    tx.objectStore('examples').add(row);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error);
+    });
+    const file = f(project, []);
+    const local = await confirmLocal(file);
+    expect(await db.settings.count()).toBe(0);
+    await db.examples.update(row.id, { reviewed: true });
+    const fresh = await importProjectFile(file, { kind: 'replace', local });
+    expect(fresh.kind).toBe('conflict');
+    if (fresh.kind !== 'conflict') throw new Error('Lost the first edit of an older record');
+    expect(await importProjectFile(file, { kind: 'replace', local: fresh.local })).toEqual({
+      kind: 'opened', projectId: project.id,
+    });
+    expect(await getProjectSnapshot(project.id)).toEqual({ project, examples: [] });
+
+    const setting = { key: 'theme', value: 'dark' };
+    await db.settings.bulkPut([setting, { key: 'hf-token', value: 'private' }]);
+    expect(await getBackupSettings()).toEqual([setting]);
+  });
+
+  it('keeps the V2 backup merge permissive for old examples without an owner', async () => {
+    const { projectId: _omitted, ...legacy } = e('old', 'A');
+    // V2 restore accepts records with a string primary key, including incomplete ones.
+    await db.table('examples').bulkPut([legacy]);
+    expect(await db.examples.get('old')).toEqual(legacy);
+  });
+
   it('asks to reopen the file if the confirmed project disappeared', async () => {
     await seed(p('A'), []);
-    const local = summarizeSnapshot(await getProjectSnapshot('A'));
-    await db.projects.delete('A');
     const file = f(p('A'), [e('a1', 'A')]);
+    const local = await confirmLocal(file);
+    await db.projects.delete('A');
 
     await expect(importProjectFile(file, { kind: 'replace', local })).rejects.toThrow(/open/i);
     expect(await db.projects.get('A')).toBeUndefined();
@@ -223,7 +323,7 @@ describe('importProjectFile', () => {
     const oldVersion = { ...p('A'), name: '文件版本', description: '旧标注', updatedAt: 8 };
     for (const examples of [[e('shared', 'A', { flagged: false, tags: ['旧标签'] })], []]) {
       const file = f(oldVersion, examples);
-      const local = summarizeSnapshot(await getProjectSnapshot('A'));
+      const local = await confirmLocal(file);
       expect(await importProjectFile(file, { kind: 'replace', local })).toEqual({
         kind: 'opened',
         projectId: 'A',
@@ -323,8 +423,8 @@ describe('importProjectFile', () => {
     await seed(p('A'), [e('local-only', 'A')]);
     await seed(p('B'), []);
     const beforeA = await getProjectSnapshot('A');
-    const local = summarizeSnapshot(beforeA);
     const file = f({ ...p('A'), name: '文件版本' }, []);
+    const local = await confirmLocal(file);
     const job: Job = {
       id: 'job-A',
       projectId: 'A',
@@ -366,7 +466,7 @@ describe('importProjectFile', () => {
     const beforeB = await getProjectSnapshot('B');
     const file = f({ ...p('A'), name: '文件版本' }, [e('new-in-A', 'A'), e('owned-by-B', 'A')]);
 
-    const local = summarizeSnapshot(beforeA);
+    const local = await confirmLocal(file);
     await expect(importProjectFile(file, { kind: 'replace', local })).rejects.toThrow(
       /example ID.*local data is unchanged.*keep both/i,
     );
@@ -396,11 +496,12 @@ describe('importProjectFile', () => {
     const quota = new DOMException('Out of space', 'QuotaExceededError');
     vi.spyOn(db.examples, 'bulkAdd').mockImplementationOnce(bulkAdd).mockRejectedValueOnce(quota);
 
-    const local = summarizeSnapshot(beforeA);
+    const local = await confirmLocal(file);
     await expect(importProjectFile(file, { kind: 'replace', local })).rejects.toMatchObject({
       name: 'QuotaExceededError',
     });
     expect(await getProjectSnapshot('A')).toEqual(beforeA);
+    expect(await confirmLocal(file)).toEqual(local);
   });
 
   it('leaves no project after quota failure on first open', async () => {
