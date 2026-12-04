@@ -13,7 +13,7 @@
 |---|---|---|
 | 站点页 | `HomePage`、`SettingsPage` | 不依赖某个项目的完整页面；使用站点页头部。 |
 | 站点页头部 | `SiteHeader` | 站点品牌、Projects / Settings 导航、主题切换、GitHub 链接。 |
-| 项目工作台 | `WorkbenchLayout` | `/p/:projectId/*` 下所有项目页的公共外壳。 |
+| 项目工作台 | `WorkbenchLayout` | `/p/:projectId/*` 和 `/pf/:encodedProjectId/*` 下所有项目页共用的外壳。 |
 | 导航轨 | `NavRail` | 工作台左侧的持久化可折叠导航。展开（208px）时显示 DataForge Studio 标题和 Data、Import、Generate、Quality、Analytics、Export 标签；折叠（64px）时保留图标与右侧提示。顶部品牌按钮切换状态；底部保留回主页和进入设置的入口。 |
 | 顶部工具栏 | `TopBar` | 工作台顶部；显示项目身份和样本数量，并提供任务、撤销/重做、命令面板、主题与 GitHub 控件。 |
 | 内容页 | `Outlet` | 导航轨和顶部工具栏以内、随当前项目路由切换的主体区域。各页面自己负责垂直滚动。 |
@@ -22,6 +22,8 @@
 | 空状态 | `EmptyState` | 数据尚不存在、项目不存在等情况下的替代内容和下一步操作。 |
 
 ### 路由与页面归属
+
+表中工作台路径以 `/p/:projectId` 为例。`/pf/:encodedProjectId` 提供相同的六个子页面；两种路径省略子页面时都进入数据页。
 
 | 路由 | 页面名称 | 所属外壳 |
 |---|---|---|
@@ -34,7 +36,7 @@
 | `/p/:projectId/analytics` | 分析页 | 项目工作台 |
 | `/p/:projectId/export` | 导出页 | 项目工作台 |
 
-`/p/:projectId` 默认跳转至数据页。`:projectId` 是项目 ID 的可逆路径段：字母、数字、`_`、`-` 保持原样（UUID 旧链接不变），其余 UTF-16 码元各写成 `~` 加四位十六进制。项目链接用 `src/lib/projectRoute.ts` 构造，读取参数后还原为原始 ID 再查库；文件和数据库始终保留原始 ID。未知路由跳转至项目主页。
+`/p/:projectId` 沿用 React Router 的参数，不解释 `~` 转义。普通 UUID 和旧书签保持原义，例如 `/p/April~002fQA/data` 打开 ID 为 `April~002fQA` 的项目。`src/lib/projectRoute.ts` 为需要编码的 ID 生成独立的 `/pf/:encodedProjectId` 路径，仅在该路径上将 `~` 加四位十六进制还原为 UTF-16 码元；`/pf/April~002fQA/data` 因此打开 `April/QA`。数据库与项目文件始终使用原始 ID。未知路由跳转至项目主页。
 
 ---
 

@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Command } from 'cmdk';
-import { useMatch, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   ChartColumn,
   Folder,
@@ -31,7 +31,7 @@ import { Dialog, DialogContent } from '@/components/ui/Dialog';
 import { TypeBadge } from '@/components/ui/Badge';
 import { Kbd } from '@/components/ui/Controls';
 import { useProjects } from '@/lib/hooks';
-import { decodeProjectIdParam, projectPath } from '@/lib/projectRoute';
+import { projectPath, useRouteProjectId } from '@/lib/projectRoute';
 import { useUiStore } from '@/lib/store';
 import { redo, undo, useUndoStore } from '@/lib/undo';
 import { cn } from '@/lib/utils';
@@ -88,8 +88,7 @@ export function CommandPalette() {
   const undoStack = useUndoStore((s) => s.undoStack);
   const redoStack = useUndoStore((s) => s.redoStack);
   const navigate = useNavigate();
-  const match = useMatch('/p/:projectId/*');
-  const projectId = decodeProjectIdParam(match?.params.projectId);
+  const projectId = useRouteProjectId();
   const [search, setSearch] = useState('');
 
   const lastUndo = undoStack[undoStack.length - 1]?.label;

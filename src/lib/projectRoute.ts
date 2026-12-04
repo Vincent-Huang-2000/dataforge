@@ -1,20 +1,32 @@
-import { useParams } from 'react-router-dom';
+import { useMatch } from 'react-router-dom';
 
-// React Router decodes %2F in matched params, even when the ID contained the literal text
-// "%2F". Use ~hhhh per UTF-16 code unit (including ~ itself); UUIDs stay unchanged.
+export const WORKBENCH_ROUTES = {
+  legacy: '/p/:projectId',
+  encoded: '/pf/:encodedProjectId',
+} as const;
+
 export function projectPath(projectId: string, page: string): string {
+  // Unreserved characters travel literally on the original route, except whole dot segments.
+  if (/^[A-Za-z0-9._~-]+$/.test(projectId) && projectId !== '.' && projectId !== '..') {
+    return `/p/${projectId}/${page}`;
+  }
+  // Percent escapes can alias in React Router. Use ~hhhh per UTF-16 code unit on /pf/ only.
   const segment = projectId.replace(/[^A-Za-z0-9_-]/g, (unit) =>
     `~${unit.charCodeAt(0).toString(16).padStart(4, '0')}`,
   );
-  return `/p/${segment}/${page}`;
+  return `/pf/${segment}/${page}`;
 }
 
-export function decodeProjectIdParam(segment: string | undefined): string | undefined {
-  return segment?.replace(/~([0-9a-f]{4})/g, (_, hex: string) =>
+export function projectIdFromParams(params?: { projectId?: string; encodedProjectId?: string }) {
+  if (params?.projectId !== undefined) return params.projectId;
+  return params?.encodedProjectId?.replace(/~([0-9a-f]{4})/g, (_, hex: string) =>
     String.fromCharCode(Number.parseInt(hex, 16)),
   );
 }
 
+/** Also works from the global command palette, outside the nested workbench routes. */
 export function useRouteProjectId(): string | undefined {
-  return decodeProjectIdParam(useParams<'projectId'>().projectId);
+  const legacy = useMatch(`${WORKBENCH_ROUTES.legacy}/*`);
+  const encoded = useMatch(`${WORKBENCH_ROUTES.encoded}/*`);
+  return projectIdFromParams(legacy?.params ?? encoded?.params);
 }

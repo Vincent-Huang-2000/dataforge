@@ -19,7 +19,7 @@ Quality 页由四个相互独立的工具组成：
 | Dedup | 查找精确重复和近重复分组 | `exactDuplicates` / `nearDuplicates` | `DedupSection.tsx` |
 | Decontaminate | 发现与基准样本的逐字 n-gram 重合 | `decontaminate` | `DecontaminateSection.tsx` |
 
-所有工具均在 `/p/:projectId/quality` 页面由 `src/pages/QualityPage.tsx` 装配。
+所有工具均在质量页由 `src/pages/QualityPage.tsx` 装配；原有路径 `/p/:projectId/quality` 与编码 ID 路径 `/pf/:encodedProjectId/quality` 共用此页。
 
 ```mermaid
 flowchart LR
