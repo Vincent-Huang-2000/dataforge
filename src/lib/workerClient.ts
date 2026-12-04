@@ -26,6 +26,7 @@ import type {
   SplitName,
 } from '@/engine/types';
 import type { ParsedFile, ParseFileInput } from '@/engine/importers';
+import type { ProjectFileV1, ProjectSnapshot } from '@/engine/projectFile';
 import type {
   BenchmarkSample,
   ContaminationHit,
@@ -73,6 +74,10 @@ export interface CleanedExample {
  * unit-testable in Node without a worker.
  */
 export interface EngineWorkerApi {
+  /** Validates and decodes a native single-project archive. */
+  decodeProjectFile(data: ArrayBuffer): ProjectFileV1;
+  /** Encodes a native archive and transfers the resulting buffer to the caller. */
+  encodeProjectFile(snapshot: ProjectSnapshot, exportedAt: number): ArrayBuffer;
   /** Parses an uploaded file (name + bytes) into rows or a text document. */
   parseFile(input: ParseFileInput): Promise<ParsedFile>;
   /**
@@ -151,6 +156,18 @@ export function terminateEngineWorker(): void {
 // ---------------------------------------------------------------------------
 // Convenience wrappers
 // ---------------------------------------------------------------------------
+
+export async function readProjectFile(file: File): Promise<ProjectFileV1> {
+  const data = await file.arrayBuffer();
+  return getEngineWorker().decodeProjectFile(transfer(data, [data]));
+}
+
+export async function writeProjectFile(
+  snapshot: ProjectSnapshot,
+  exportedAt: number,
+): Promise<ArrayBuffer> {
+  return getEngineWorker().encodeProjectFile(snapshot, exportedAt);
+}
 
 /** Pipeline phase reported by {@link importFileToProject}. */
 export type ImportPhase = 'parsing' | 'detecting' | 'converting';

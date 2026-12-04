@@ -199,6 +199,12 @@ pretrain 选择"单条 assistant 消息"而非独立 `text` 字段，是为了�
 - 网格编辑器（`components/inspector/MessageCard.tsx`）：每行消息一个角色下拉框，选项即 `ALL_ROLES`（五种角色），并有按角色着色的 chip。pretrain 样本不使用消息卡片，由 `PretrainEditor.tsx` 以单个文本框编辑，每次编辑都把 `messages` 重写为一条纯 assistant 消息以维持不变量。
 - 分析页（`pages/AnalyticsPage.tsx`）：`ROLE_ORDER` 决定角色统计的展示顺序；pretrain 样本不计入角色与轮次统计。
 
+### 5.5 原生项目文件（`src/engine/projectFile.ts`）
+
+`.dfproject` 用 UTF-8 JSON 保存一个 `Project` 和它的全部 `Example`，格式标识为 `dataforge-project`，版本为 `1`。Worker 直接编解码规范模型：角色、推理、工具调用 ID、偏好分支，以及标签、审核状态、质检结果和 token 数都按保存时的值往返。§5.1 和 §5.3 的训练格式转换可能降级角色、拍平消息或省略标注；项目文件不经过这些转换，也不重跑质检。
+
+校验只检查字段结构、样本归属与 ID 唯一性。空项目、空正文、未补完的偏好对和带质检问题的样本都可以保存。可选字段未设置时不写入 JSON；`meta` 和工具 `parameters` 中不能原样写入 JSON 的值会报告字段位置，整份存档失败。新增或修改 `types.ts` 中的规范字段时，同步检查 V1 编解码和 `src/engine/projectFile.test.ts` 的往返用例。
+
 ---
 
 ## 6. 维护约定：改动一处要同步的清单

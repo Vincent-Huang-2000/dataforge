@@ -14,10 +14,11 @@
  * itself DOM-free: it uses only Web APIs available in workers and Node.
  */
 
-import { expose } from 'comlink';
+import { expose, transfer } from 'comlink';
 import { detectFormat } from '@/engine/detection';
 import { rowsToExamples } from '@/engine/convert';
 import { parseFile } from '@/engine/importers';
+import { decodeProjectFile, encodeProjectFile } from '@/engine/projectFile';
 import { analyzeDataset, analyzeExample, cleanExample } from '@/engine/quality';
 import { decontaminate, exactDuplicates, nearDuplicates } from '@/engine/dedup';
 import { countExamples } from '@/engine/tokens';
@@ -89,6 +90,11 @@ function analyze(examples: Example[], targetModel?: ModelInfo): AnalyzeResult {
  * worker.
  */
 export const engineWorkerApi: EngineWorkerApi = {
+  decodeProjectFile,
+  encodeProjectFile(snapshot, exportedAt) {
+    const data = encodeProjectFile(snapshot, exportedAt);
+    return transfer(data, [data]);
+  },
   parseFile,
   detect: detectFormat,
   convert: rowsToExamples,
