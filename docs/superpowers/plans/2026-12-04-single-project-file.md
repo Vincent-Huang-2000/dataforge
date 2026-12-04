@@ -10,6 +10,8 @@
 
 **Spec:** [单项目文件：保存、分享与重新打开](../specs/2026-12-04-single-project-file-design.md)（范围、交互文案、文件示例及用户验收）。
 
+**执行状态：** V1 已实现。下方保留原始任务清单；实际完成的验证见[交付记录](#交付记录)。
+
 ## Global Constraints
 
 - 单项目、单文件：`.dfproject`；UTF-8 JSON；`format: "dataforge-project"`，`version: 1`。
@@ -143,3 +145,18 @@
 - [ ] **4. 做浏览器验收并更新布局指南。** 在隔离的浏览器配置按 [spec §5](../specs/2026-12-04-single-project-file-design.md#5-如何验收) 跑完五组情形，包含刷新后核对结果。重点做“文件 10 条标记／本机 15 条”三选项、空快照替换、从副本再次保存、选择器和拖入各一次。另用坏 `.dfproject` 及改成该后缀的全量备份确认报错且无写入；普通 JSONL、训练 ZIP、文档和 Settings 旧备份仍走原入口。指南列明实际按钮和冲突语义，不声称是文件自动同步。
 - [ ] **5. 做最终回归。** `pnpm test`、`pnpm build` 均应退出 0（build 包含严格类型检查和 Worker 打包）；记录浏览器实测结果，未执行项单列，不把计划中的检查写成已通过。
 - [ ] **6. 提交边界。** `git add src/components/home/ProjectFileConflictDialog.tsx src/pages/HomePage.tsx src/lib/workerClient.ts src/lib/workerClient.test.ts docs/guides/page-layout.md`；`git commit -m "feat: open local project files with explicit conflict choices"`。
+
+## 交付记录
+
+以下使用隔离的浏览器存储和应用实际下载的 `.dfproject` 文件验证，未使用真实业务数据。
+
+| 场景 | 实际结果 |
+|---|---|
+| 下载单项目 | 卡片菜单能保存空项目。Export 页训练预览限制为 1 条、关闭推理时，保存的项目仍与全部 16 条样本逐字段一致（5 种类型），不含相邻项目正文或设置哨兵值。 |
+| 换浏览器、分享 | 在空白浏览器环境的主页拖入下载文件，直接打开项目；恢复 16 条样本、10 条标记和 8 条已审核状态。生产构建在 `/dataforge/` 部署路径也能打开并再次保存文件。 |
+| 本机已有同一项目 | 改名仍提示；取消、Esc 和关闭均保留本机 15 条标记。保留两份后，原件为 15，副本为 10；在网格中给副本再标一条，原件仍为 15。再次下载副本，文件中的项目和样本 ID 均独立。 |
+| 覆盖与失败保护 | 确认覆盖后刷新，原件回到文件的 10 条标记，本机独有行已移除；改过的副本及相邻项目不变。用空文件覆盖后项目仍存在，样本为 0。确认信息过时会重新提示；跨项目样本 ID 冲突时真实 IndexedDB 事务回滚。 |
+| 旧入口 | 损坏文件、未知版本、误改后缀的全量备份均报错且不写数据。普通 JSONL、训练 ZIP 和 Markdown 仍进入原打开流程；旧全量备份可在 Settings 恢复。把项目文件拖进追加样本入口会得到回主页的提示。 |
+| 路由和键盘 | 使用含 `/`、字面量 `%2F` 和类似转义串 `~002f` 的三个项目，在生产构建打开、刷新和切换，旧书签仍指向原项目。冲突弹框初始焦点在 Cancel，退出后回到 Open file；已开始写入时不能关闭，尚在读取文件时转去新建项目则不会覆盖草稿。 |
+
+已运行 `pnpm test` 和 `pnpm build`；生产构建成功，Vite 仍提示部分分块大于 1,500 kB。本次只在 Chromium 实测，没有宣称已做 Safari 或 Firefox 兼容性验收。

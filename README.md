@@ -103,9 +103,9 @@ The AI landscape moves monthly. DataForge keeps up in four layers:
 
 This is a static site. Datasets live in IndexedDB, in your browser, on your disk. API keys are stored locally and only ever sent to the provider you configured. There is no telemetry, no analytics, no third-party scripts.
 
-Two practical notes:
-- Enable persistent storage when the app asks. Safari deletes browser data from sites you haven't visited in 7 days otherwise.
-- Use the backup button in Settings before clearing browser data.
+- **Save or share one project:** Choose **Save project file** from the project card’s menu or the project’s **Export** page. The `.dfproject` file includes all saved examples, flags, tags, reviews and quality results for that project only. It is readable JSON, so anyone you share it with can read the sample text. Save again to capture later edits.
+- **Reopen a project:** On the home page, choose **Open file** or drop the `.dfproject` file. If that project already exists locally, **Keep both** opens an independent copy; **Replace local project** replaces its examples and annotations, including removing local-only examples. **Cancel** changes nothing.
+- **Back up all projects:** Use **Settings → Download full backup** before clearing browser data if you want all projects and settings together. API keys and access tokens are excluded. Enable persistent storage when the app asks to reduce the risk of browser eviction.
 
 ## Tech
 
