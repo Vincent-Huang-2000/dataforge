@@ -1,15 +1,16 @@
 /**
  * Project tile on the home launcher. The whole card links to the project's
- * data grid; the kebab menu carries Rename and the irreversible Delete.
+ * data grid; the kebab menu offers rename, project download and delete.
  */
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Cpu, EllipsisVertical, Pencil, Trash2, TriangleAlert } from 'lucide-react';
+import { Cpu, Download, EllipsisVertical, Pencil, Trash2, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Project } from '@/engine/types';
 import { getModel } from '@/engine/registry';
 import { deleteProjectCascade } from '@/lib/db';
 import { updateProject } from '@/lib/mutations';
+import { useProjectFileDownload } from '@/lib/projectFiles';
 import { fmtNum, fmtRelativeTime } from '@/lib/utils';
 import { TypeBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -33,6 +34,7 @@ export function ProjectCard({
   const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null);
   const [renameValue, setRenameValue] = useState(project.name);
   const [busy, setBusy] = useState(false);
+  const { isSaving, saveProjectFile } = useProjectFileDownload();
 
   const modelName = project.targetModelId
     ? (getModel(project.targetModelId)?.name ?? 'No target model')
@@ -99,6 +101,13 @@ export function ProjectCard({
                 }}
               >
                 <Pencil /> Rename
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={isSaving}
+                onSelect={() => void saveProjectFile(project.id)}
+              >
+                {isSaving ? <Spinner /> : <Download />}
+                {isSaving ? 'Saving project file…' : 'Save project file'}
               </DropdownMenuItem>
               <DropdownMenuItem destructive onSelect={() => setDialog('delete')}>
                 <Trash2 /> Delete

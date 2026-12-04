@@ -50,7 +50,7 @@
 | 项目概览区 | 页面内 Hero 区 | 展示产品说明、项目总数和样本总数。需求中可称“主页概览”或“Hero 区”。 |
 | 项目区 | 页面内 Projects section | 已有项目时显示标题、新建项目 / 打开文件 / 加载演示项目操作和项目卡片网格。 |
 | 首项目空状态 | `EmptyState` | 没有项目时，引导“创建项目”“打开文件”或“加载演示项目”。 |
-| 项目卡片 | `ProjectCard` | 一个项目的入口；点击进入其数据页。卡片菜单支持重命名和删除。 |
+| 项目卡片 | `ProjectCard` | 一个项目的入口；点击进入其数据页。卡片菜单依次提供 Rename、Save project file、Delete。保存会下载该项目的 `.dfproject` 文件，空项目也可保存。 |
 | 新建项目对话框 | `NewProjectDialog` | 填写项目名称、描述、数据集类型（SFT / DPO / KTO / RL / PT）及可选目标模型；创建后进入该项目的导入页。 |
 | 打开文件对话框 | `OpenFileDialog` | 由“打开文件”按钮或拖放触发，直接从数据文件（含导出 ZIP）新建项目：文件先经引擎 worker 解析、识别、转换，再显示识别格式、样本数、警告/错误和前几条样本；项目名取自文件名，数据集类型按转换结果中最多的样本类型预选，目标模型可选。确认后项目与样本在同一事务内写入并进入数据页。文档文件（PDF/DOCX/MD/TXT）只创建空项目，随后进入导入页的文档标签页并带上文档内容。 |
 | 项目字段 | `ProjectFields`（`DatasetTypeField`、`TargetModelField`） | 新建项目与打开文件两个对话框共用的数据集类型和目标模型选择器。 |
@@ -142,10 +142,11 @@
 
 ### 3.6 导出页（`ExportPage`）
 
-导出页依次提供：**框架选择网格** → **导出选项面板** → **导出预览** → **下载操作栏**。没有样本时显示“Nothing to export yet”空状态。
+导出页依次提供：**项目文件保存区** → **框架选择网格** → **导出选项面板** → **导出预览** → **下载操作栏**。没有样本时显示“Nothing to export yet”空状态，仍可用 Save project file 下载空项目，也可选择 Import data 添加样本。
 
 | 名称 | 组件 | 用途 |
 |---|---|---|
+| 项目文件保存区 | 页面内 Project file section | Save project file 下载当前项目的资料、全部已保存样本及标注，不受训练导出的类型、选项和预览条数限制。与主页项目卡片的保存操作相同。 |
 | 框架选择网格 | `FrameworkCard` 列表 | 选择 JSONL、Axolotl、TRL、LLaMA-Factory、MS-SWIFT、Unsloth 或 OpenAI FT 等目标格式；不支持当前数据类型的卡片会禁用（如 Pretrain 下的 OpenAI FT、Alpaca、ShareGPT）。 |
 | 导出选项面板 | `ExportOptionsPanel` | 选择目标模型、自动分配 train/validation/test、是否拆分文件、是否包含 system / reasoning、以及先前 thinking 的处理方式。 |
 | 导出预览 | `ExportPreview` | 使用首批样本实时生成结果，按输出文件分标签展示，便于导出前检查。 |

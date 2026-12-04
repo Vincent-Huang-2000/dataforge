@@ -9,6 +9,7 @@
  *    never shipped anywhere — BYOK threat model documented in README).
  */
 import Dexie, { type EntityTable } from 'dexie';
+import type { ProjectSnapshot } from '@/engine/projectFile';
 import type { Example, Job, Project, ProviderConfig } from '@/engine/types';
 
 export interface CacheEntry {
@@ -85,6 +86,15 @@ export async function estimateStorage(): Promise<StorageEstimate | null> {
 
 export async function getProjectExampleCount(projectId: string): Promise<number> {
   return db.examples.where('projectId').equals(projectId).count();
+}
+
+export async function getProjectSnapshot(projectId: string): Promise<ProjectSnapshot> {
+  return db.transaction('r', [db.projects, db.examples], async () => {
+    const project = await db.projects.get(projectId);
+    if (!project) throw new Error('Project no longer exists.');
+    const examples = await db.examples.where('projectId').equals(projectId).toArray();
+    return { project, examples };
+  });
 }
 
 export async function bulkAddExamples(examples: Example[]): Promise<void> {
