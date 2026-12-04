@@ -1,10 +1,17 @@
 /**
- * Shared write operations. Every mutation stamps updatedAt and touches the
- * parent project so "last updated" ordering stays correct everywhere.
+ * Shared write operations. Edits stamp updatedAt; native file restores
+ * preserve the saved timestamps.
  */
 import { bulkAddExamples, db } from '@/lib/db';
 import { createExample } from '@/engine/types';
 import type { DatasetType, Example, Message, Project, SplitName } from '@/engine/types';
+
+export {
+  importProjectFile,
+  summarizeSnapshot,
+  type ProjectFileChoice,
+  type ProjectFileSummary,
+} from '@/lib/projectFileRestore';
 
 async function touchProject(projectId: string): Promise<void> {
   await db.projects.update(projectId, { updatedAt: Date.now() });

@@ -1,7 +1,9 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createExample, type Example, type Project } from '@/engine/types';
+import type { ProjectFileV1 } from '@/engine/projectFile';
+import { createExample, type Example, type Job, type Project } from '@/engine/types';
 import { db, getProjectSnapshot } from '@/lib/db';
+import { importProjectFile, setFlagged, summarizeSnapshot } from '@/lib/mutations';
 import { downloadProjectFile, projectFileName, projectForExportRoute } from '@/lib/projectFiles';
 import * as workerClient from '@/lib/workerClient';
 
@@ -26,6 +28,10 @@ function e(id: string, projectId: string, patch: Partial<Example> = {}): Example
     updatedAt: 10,
     ...patch,
   });
+}
+
+function f(project: Project, examples: Example[]): ProjectFileV1 {
+  return { format: 'dataforge-project', version: 1, exportedAt: 30, project, examples };
 }
 
 async function seed(project: Project, examples: Example[]) {
@@ -108,5 +114,288 @@ describe('project downloads', () => {
       expect(projectFileName(name)).toBe('project.dfproject');
     }
     expect(projectFileName('CONversations')).toBe('CONversations.dfproject');
+  });
+});
+
+describe('importProjectFile', () => {
+  it('summarizes the last project or example edit, including empty files', () => {
+    const project = p('A');
+    const summary = { id: 'A', name: '客服对话', modifiedAt: 10, exampleCount: 0 };
+    expect(summarizeSnapshot(f(project, []))).toEqual(summary);
+
+    const examples = [e('first', 'A', { updatedAt: 21 }), e('last', 'A')];
+    expect(summarizeSnapshot(f(project, examples))).toEqual({
+      ...summary,
+      modifiedAt: 21,
+      exampleCount: 2,
+    });
+    expect(summarizeSnapshot(f({ ...project, updatedAt: 25 }, examples))).toEqual({
+      ...summary,
+      modifiedAt: 25,
+      exampleCount: 2,
+    });
+  });
+
+  it('opens by ID, not name, exactly once', async () => {
+    await seed(p('B'), [e('b1', 'B', { updatedAt: 100 })]);
+    const beforeB = await getProjectSnapshot('B');
+    const file = f(p('A'), [e('a1', 'A', { updatedAt: 20, reviewed: true })]);
+
+    const results = await Promise.all([
+      importProjectFile(file),
+      importProjectFile(file, { kind: 'open' }),
+    ]);
+    expect(results.map((r) => r.kind).sort()).toEqual(['conflict', 'opened']);
+    expect(results).toContainEqual({ kind: 'opened', projectId: 'A' });
+    expect(results).toContainEqual({
+      kind: 'conflict',
+      local: { id: 'A', name: '客服对话', modifiedAt: 20, exampleCount: 1 },
+    });
+    expect(await getProjectSnapshot('A')).toEqual({
+      project: file.project,
+      examples: file.examples,
+    });
+    expect(await getProjectSnapshot('B')).toEqual(beforeB);
+  });
+
+  it('reports edits and requires a fresh decision', async () => {
+    const project = { ...p('A'), name: '本机新名' };
+    const marked = e('marked', 'A', { flagged: true, updatedAt: 50 });
+    await seed(project, [marked]);
+    const file = f({ ...p('A'), updatedAt: 80 }, [e('marked', 'A')]);
+    const local = { id: 'A', name: '本机新名', modifiedAt: 50, exampleCount: 1 };
+
+    expect(await importProjectFile(file)).toEqual({ kind: 'conflict', local });
+    expect(await getProjectSnapshot('A')).toEqual({ project, examples: [marked] });
+
+    await db.examples.update(marked.id, { updatedAt: 60 });
+    expect(await importProjectFile(file, { kind: 'replace', local })).toEqual({
+      kind: 'conflict',
+      local: { ...local, modifiedAt: 60 },
+    });
+    expect(await getProjectSnapshot('A')).toEqual({
+      project,
+      examples: [{ ...marked, updatedAt: 60 }],
+    });
+  });
+
+  it('checks the whole confirmed summary even when the timestamp matches', async () => {
+    const project = { ...p('A'), updatedAt: 40 };
+    const examples = [e('older', 'A')];
+    await seed(project, examples);
+    const file = f({ ...project, name: '文件版本' }, [e('new', 'A')]);
+    const local = { id: 'A', name: '客服对话', modifiedAt: 40, exampleCount: 1 };
+    for (const changed of [{ id: 'B' }, { name: '旧名字' }, { exampleCount: 0 }]) {
+      const result = await importProjectFile(file, {
+        kind: 'replace',
+        local: { ...local, ...changed },
+      });
+      expect(result).toEqual({ kind: 'conflict', local });
+    }
+    expect(await getProjectSnapshot('A')).toEqual({ project, examples });
+  });
+
+  it('asks to reopen the file if the confirmed project disappeared', async () => {
+    await seed(p('A'), []);
+    const local = summarizeSnapshot(await getProjectSnapshot('A'));
+    await db.projects.delete('A');
+    const file = f(p('A'), [e('a1', 'A')]);
+
+    await expect(importProjectFile(file, { kind: 'replace', local })).rejects.toThrow(/open/i);
+    expect(await db.projects.get('A')).toBeUndefined();
+    expect(await db.examples.count()).toBe(0);
+  });
+
+  it('replaces the entire set, even when empty', async () => {
+    await seed(p('A'), [e('local-only', 'A'), e('shared', 'A', { flagged: true, updatedAt: 60 })]);
+    await seed(p('B'), [e('untouched', 'B')]);
+    const beforeB = await getProjectSnapshot('B');
+    const oldVersion = { ...p('A'), name: '文件版本', description: '旧标注', updatedAt: 8 };
+    for (const examples of [[e('shared', 'A', { flagged: false, tags: ['旧标签'] })], []]) {
+      const file = f(oldVersion, examples);
+      const local = summarizeSnapshot(await getProjectSnapshot('A'));
+      expect(await importProjectFile(file, { kind: 'replace', local })).toEqual({
+        kind: 'opened',
+        projectId: 'A',
+      });
+      expect(await getProjectSnapshot('A')).toEqual({
+        project: file.project,
+        examples: file.examples,
+      });
+      expect(await getProjectSnapshot('B')).toEqual(beforeB);
+    }
+  });
+
+  it('keeps copies independent', async () => {
+    const source = e('s', 'A', {
+      messages: [
+        { role: 'user', content: 's' },
+        {
+          role: 'assistant',
+          content: '',
+          toolCalls: [{ id: 's', name: 'lookup', arguments: '{"id":"s"}' }],
+        },
+        { role: 'tool', toolCallId: 's', content: 's' },
+      ],
+      meta: { sourceExampleId: 'local-only', duplicatedFrom: { custom: 's' } },
+      updatedAt: 18,
+    });
+    const derived = e('d', 'A', {
+      type: 'preference',
+      chosen: [{ role: 'assistant', content: 's' }],
+      rejected: [{ role: 'assistant', content: '' }],
+      meta: {
+        sourceExampleId: 's',
+        duplicatedFrom: 's',
+        customId: 's',
+        nested: { duplicatedFrom: 's' },
+      },
+      tags: ['待复查'],
+      createdAt: 14,
+      updatedAt: 20,
+    });
+    await seed({ ...p('A'), name: '本机新名' }, [source, derived, e('local-only', 'A')]);
+    await seed({ ...p('B'), name: '客服对话 (copy 3)' }, []);
+    const beforeA = await getProjectSnapshot('A');
+    const originalIds = beforeA.examples.map((row) => row.id);
+    // The derived row comes first: its source must already have a new ID.
+    const file = f(
+      { ...p('A'), description: '文件说明', targetModelId: 'from-file', datasetType: 'preference' },
+      [derived, source],
+    );
+    const originalFile = structuredClone(file);
+    vi.spyOn(Date, 'now').mockReturnValue(100);
+
+    const results = await Promise.all([
+      importProjectFile(file, { kind: 'copy' }),
+      importProjectFile(file, { kind: 'copy' }),
+    ]);
+    const copies = await Promise.all(
+      results.map((result) => {
+        if (result.kind !== 'opened') throw new Error('Copy returned a conflict');
+        return getProjectSnapshot(result.projectId);
+      }),
+    );
+    const names = new Set(copies.map(({ project }) => project.name));
+    expect(names).toEqual(new Set(['客服对话 (copy)', '客服对话 (copy 2)']));
+    expect(new Set(['A', ...copies.map(({ project }) => project.id)]).size).toBe(3);
+    const copyIds = copies.flatMap(({ examples }) => examples.map((row) => row.id));
+    expect(new Set(copyIds).size).toBe(4);
+    expect(copyIds.some((id) => originalIds.includes(id))).toBe(false);
+    for (const { project, examples } of copies) {
+      expect(project).toEqual({
+        ...file.project,
+        id: project.id,
+        name: project.name,
+        createdAt: 100,
+        updatedAt: 100,
+      });
+      expect(examples).toHaveLength(2);
+      const copy = examples.find((row) => row.type === 'sft')!;
+      const pair = examples.find((row) => row.type === 'preference')!;
+      expect(copy).toEqual({ ...source, id: copy.id, projectId: project.id });
+      expect(pair).toEqual({
+        ...derived,
+        id: pair.id,
+        projectId: project.id,
+        meta: { ...derived.meta, sourceExampleId: copy.id, duplicatedFrom: copy.id },
+      });
+    }
+    const editedId = copies[0].examples[0].id;
+    await setFlagged([editedId], true);
+    expect((await db.examples.get(editedId))?.flagged).toBe(true);
+    expect(await getProjectSnapshot(copies[1].project.id)).toEqual(copies[1]);
+    expect(await getProjectSnapshot('A')).toEqual(beforeA);
+    expect(file).toEqual(originalFile);
+  });
+
+  it('does not replace while a target job is active', async () => {
+    await seed(p('A'), [e('local-only', 'A')]);
+    await seed(p('B'), []);
+    const beforeA = await getProjectSnapshot('A');
+    const local = summarizeSnapshot(beforeA);
+    const file = f({ ...p('A'), name: '文件版本' }, []);
+    const job: Job = {
+      id: 'job-A',
+      projectId: 'A',
+      kind: 'enhance',
+      status: 'running',
+      progress: 0,
+      detail: '',
+      total: 1,
+      done: 0,
+      failed: 0,
+      createdAt: 10,
+      updatedAt: 10,
+      params: {},
+    };
+    const otherJob = { ...job, id: 'job-B', projectId: 'B' };
+    await db.jobs.bulkAdd([job, otherJob]);
+
+    for (const status of ['pending', 'running'] as const) {
+      await db.jobs.update(job.id, { status });
+      await expect(importProjectFile(file, { kind: 'replace', local })).rejects.toThrow(/job/i);
+      expect(await getProjectSnapshot('A')).toEqual(beforeA);
+    }
+    expect(await importProjectFile(file, { kind: 'copy' })).toMatchObject({ kind: 'opened' });
+    expect(await getProjectSnapshot('A')).toEqual(beforeA);
+    await db.jobs.update(job.id, { status: 'completed' });
+
+    expect(await importProjectFile(file, { kind: 'replace', local })).toEqual({
+      kind: 'opened',
+      projectId: 'A',
+    });
+    expect(await getProjectSnapshot('A')).toEqual({ project: file.project, examples: [] });
+    expect(await db.jobs.toArray()).toEqual([{ ...job, status: 'completed' }, otherJob]);
+  });
+
+  it('rolls back replacement if an incoming example ID belongs to B', async () => {
+    await seed(p('A'), [e('local-only', 'A')]);
+    await seed(p('B'), [e('owned-by-B', 'B')]);
+    const beforeA = await getProjectSnapshot('A');
+    const beforeB = await getProjectSnapshot('B');
+    const file = f({ ...p('A'), name: '文件版本' }, [e('new-in-A', 'A'), e('owned-by-B', 'A')]);
+
+    const local = summarizeSnapshot(beforeA);
+    await expect(importProjectFile(file, { kind: 'replace', local })).rejects.toThrow();
+    expect(await getProjectSnapshot('A')).toEqual(beforeA);
+    expect(await getProjectSnapshot('B')).toEqual(beforeB);
+  });
+
+  it('does not take another project’s example ID on first open', async () => {
+    await seed(p('B'), [e('owned-by-B', 'B')]);
+    const beforeB = await getProjectSnapshot('B');
+    const file = f(p('A'), [e('new-in-A', 'A'), e('owned-by-B', 'A')]);
+
+    await expect(importProjectFile(file)).rejects.toThrow();
+    expect(await db.projects.get('A')).toBeUndefined();
+    expect(await db.examples.get('new-in-A')).toBeUndefined();
+    expect(await getProjectSnapshot('B')).toEqual(beforeB);
+  });
+
+  it('rolls back on quota failure after a successful batch', async () => {
+    await seed(p('A'), [e('local-only', 'A')]);
+    const beforeA = await getProjectSnapshot('A');
+    const examples = Array.from({ length: 5001 }, (_, i) => e(`incoming-${i}`, 'A'));
+    const file = f({ ...p('A'), name: '文件版本' }, examples);
+    const bulkAdd = db.examples.bulkAdd.bind(db.examples);
+    const quota = new DOMException('Out of space', 'QuotaExceededError');
+    vi.spyOn(db.examples, 'bulkAdd').mockImplementationOnce(bulkAdd).mockRejectedValueOnce(quota);
+
+    const local = summarizeSnapshot(beforeA);
+    await expect(importProjectFile(file, { kind: 'replace', local })).rejects.toMatchObject({
+      name: 'QuotaExceededError',
+    });
+    expect(await getProjectSnapshot('A')).toEqual(beforeA);
+  });
+
+  it('leaves no project after quota failure on first open', async () => {
+    const file = f(p('A'), [e('incoming', 'A')]);
+    const quota = new DOMException('Out of space', 'QuotaExceededError');
+    vi.spyOn(db.examples, 'bulkAdd').mockRejectedValueOnce(quota);
+
+    await expect(importProjectFile(file)).rejects.toMatchObject({ name: 'QuotaExceededError' });
+    expect(await db.projects.get('A')).toBeUndefined();
+    expect(await db.examples.count()).toBe(0);
   });
 });
