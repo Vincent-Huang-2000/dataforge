@@ -201,11 +201,13 @@ pretrain 选择"单条 assistant 消息"而非独立 `text` 字段，是为了�
 
 ### 5.5 原生项目文件（`src/engine/projectFile.ts`）
 
-`.dfproject` 用 UTF-8 JSON 保存一个 `Project` 和它的全部 `Example`，格式标识为 `dataforge-project`，版本为 `1`。Worker 直接编解码规范模型：角色、推理、工具调用 ID、偏好分支，以及标签、审核状态、质检结果和 token 数都按保存时的值往返。§5.1 和 §5.3 的训练格式转换可能降级角色、拍平消息或省略标注；项目文件不经过这些转换，也不重跑质检。
+新 `.dfproject` 是标准 ZIP32。根成员 `project.json` 保存 `format: "dataforge-project"`、`version: 2`、`exportedAt`、`exampleCount` 和一个 `project`；`examples.jsonl` 每个物理行保存一个完整 `Example`（空项目保留 0 字节文件）。角色、推理、工具调用 ID、偏好分支及审核和质检字段按保存值往返，不走训练转换。旧版 V1 单 JSON 仍可读；两版都在完整校验后交给同一恢复事务。
 
-校验只检查字段结构、样本归属与 ID 唯一性。空项目、空正文、未补完的偏好对和带质检问题的样本都可以保存。可选字段未设置时不写入 JSON。项目、样本、消息、工具和质检记录只接受 V1 声明的字段；例如旧备份里的 `project.settings` 会让整份文件校验失败，错误指向该字段。
+容器检查成员路径、唯一性、长度、CRC 和样本数；允许 STORE、DEFLATE，后者的展开预算为 64 MiB，更大的原生文本快照写成 STORE。任一成员/行无法恢复就不写库。样本检查字段、归属与 ID 唯一性，不以训练合格为前提；空正文和未补完的偏好对仍可保存。固定结构不接受未知字段，V1 保留对额外外层键的历史兼容。
 
-`meta` 和工具 `parameters` 保留任意 JSON 键。保存时，主线程先检查这两个字段，避免结构化克隆丢弃符号键，或让函数值只报克隆错误而没有字段位置。Worker 校验完整结构并编解码 JSON；只有快照无法发送给 Worker 时，主线程才检查其余字段以定位错误。新增或修改 `types.ts` 中的规范字段时，同步检查 V1 编解码和 `src/engine/projectFile.test.ts` 的往返用例。
+`meta` 和工具 `parameters` 保留任意合法 JSON 键；主线程在结构化克隆前检查这两个字段。专用 Worker 随应用静态打包，首次操作才创建，负责结构校验和编解码。修改 `types.ts` 中的字段时，同步检查 `src/engine/projectFileSchema.ts` 及两版往返用例。
+
+可选的 `assets/` 目前只能为空。未来两条样本可分别在文字之前、之后引用同一包内相对路径 `assets/receipt.jpg`，不必复制原图；本版**未启用**媒体引用字段，实际附件会被拒绝。仅在正文中写文件名仍是文本。
 
 覆盖确认另有本机变更标记，不是 `Project` / `Example` 字段。`src/lib/projectChanges.ts` 在同一次 IndexedDB 事务中为写入的项目（含样本的归属项目）更新标记；删除样本由条数变化识别。即使 undo 恢复了旧时间戳，覆盖事务也能识别失效的确认。标记使用 `settings` 的独立复合键，不进入 `.dfproject` 或 V2 全量备份。旧项目没有标记也可直接打开，无需迁移或为比对加载正文。
 

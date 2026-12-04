@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import {
   decodeProjectFile,
   encodeProjectFile,
@@ -115,11 +116,14 @@ describe('native project files', () => {
   it('round-trips the saved state, including unfinished and empty projects', () => {
     for (const rows of [nativeRows, []]) {
       const expected = f(p('A'), rows);
-      expect(decodeProjectFile(encodeProjectFile(expected, 30))).toEqual(expected);
+      expect(decodeProjectFile(encodeProjectFile(expected, 30))).toEqual({
+        ...expected,
+        version: 2,
+      });
     }
   });
 
-  it('writes just the five V1 keys as UTF-8 JSON and omits absent optional row fields', () => {
+  it('writes only the manifest and canonical rows, ignoring unrelated top-level state', () => {
     const snapshot = {
       ...f({ ...p('A'), targetModelId: 'custom-model' }, [e('a', 'A')]),
       exportedAt: 29,
@@ -127,9 +131,70 @@ describe('native project files', () => {
       projects: [p('B')],
     };
     const data = encodeProjectFile(snapshot, 30);
-    const json = JSON.parse(new TextDecoder().decode(data));
-    expect(json).toEqual(f(snapshot.project, snapshot.examples));
-    expect(json.examples[0]).not.toHaveProperty('chosen');
+    const entries = unzipSync(new Uint8Array(data));
+    expect(Object.keys(entries).sort()).toEqual(['examples.jsonl', 'project.json']);
+    expect(JSON.parse(new TextDecoder().decode(entries['project.json']))).toEqual({
+      format: 'dataforge-project',
+      version: 2,
+      exportedAt: 30,
+      exampleCount: 1,
+      project: snapshot.project,
+    });
+    const line = new TextDecoder().decode(entries['examples.jsonl']);
+    expect(line.endsWith('\n')).toBe(true);
+    expect(JSON.parse(line)).not.toHaveProperty('chosen');
+  });
+
+  it('reads physical JSONL lines strictly, preserving message newlines', () => {
+    const row = e('a', 'A', { messages: [{ role: 'user', content: 'one\n\ntwo' }] });
+    const manifest = {
+      format: 'dataforge-project',
+      version: 2,
+      exportedAt: 30,
+      project: p('A'),
+      exampleCount: 2,
+    };
+    const pack = (data: Uint8Array, count = 2) =>
+      zipSync({
+        'project.json': strToU8(JSON.stringify({ ...manifest, exampleCount: count })),
+        'examples.jsonl': data,
+      }).buffer;
+    const first = JSON.stringify(row);
+    const second = JSON.stringify({ ...row, id: 'b', reviewed: true });
+    expect(decodeProjectFile(pack(strToU8(first + '\r\n' + second))).examples).toEqual([
+      row,
+      { ...row, id: 'b', reviewed: true },
+    ]);
+    for (const tail of ['{', first, '  ', JSON.stringify({ ...row, projectId: 'B' })]) {
+      expect(() => decodeProjectFile(pack(strToU8(first + '\n' + tail + '\n')))).toThrow(/line 2/i);
+    }
+    expect(() => decodeProjectFile(pack(strToU8(first)))).toThrow(/exampleCount/);
+    expect(() => decodeProjectFile(pack(Uint8Array.of(0xff)))).toThrow(/UTF-8/i);
+    expect(() => decodeProjectFile(pack(strToU8('\uFEFF' + first), 1))).toThrow(/line 1/i);
+  });
+
+  it('distinguishes missing members, unsupported attachments, and plain filenames in text', () => {
+    const wire = encodeProjectFile({ project: p('A'), examples: [e('receipt.jpg', 'A')] }, 1);
+    const entries = unzipSync(new Uint8Array(wire));
+    const row = JSON.parse(new TextDecoder().decode(entries['examples.jsonl']));
+    row.messages[0].content = [{ type: 'image_url', image_url: { url: 'receipt.jpg' } }];
+    expect(() =>
+      decodeProjectFile(
+        zipSync({ ...entries, 'examples.jsonl': strToU8(JSON.stringify(row)) }).buffer,
+      ),
+    ).toThrow(/line 1.*content.*not supported/i);
+    expect(() =>
+      decodeProjectFile(zipSync({ 'project.json': entries['project.json'] }).buffer),
+    ).toThrow(/missing.*examples.jsonl/i);
+    expect(() =>
+      decodeProjectFile(zipSync({ ...entries, 'assets/receipt.jpg': new Uint8Array() }).buffer),
+    ).toThrow(/media attachment/i);
+    expect(() =>
+      decodeProjectFile(zipSync({ ...entries, 'sidecar.txt': new Uint8Array() }).buffer),
+    ).toThrow(/unsupported.*member/i);
+    expect(
+      decodeProjectFile(zipSync({ ...entries, 'assets/': new Uint8Array() }).buffer).examples[0].id,
+    ).toBe('receipt.jpg');
   });
 
   const legacyProject = { ...p('A'), settings: { theme: 'dark' } };
@@ -162,7 +227,7 @@ describe('native project files', () => {
       }),
     ];
     const expected = f(p('A'), rows);
-    expect(decodeProjectFile(encodeProjectFile(expected, 30))).toEqual(expected);
+    expect(decodeProjectFile(encodeProjectFile(expected, 30))).toEqual({ ...expected, version: 2 });
   });
 
   it('rejects invalid archives as a whole', () => {

@@ -1,4 +1,4 @@
-import type { ProjectFileV1 } from '@/engine/projectFile';
+import type { ProjectSnapshot } from '@/engine/projectFileSchema';
 import type { Project } from '@/engine/types';
 import type { LocalProjectFileSummary, ProjectFileSummary } from '@/lib/mutations';
 import { encodeRouteId } from '@/lib/projectRoute';
@@ -9,7 +9,7 @@ export type NativeFileAction =
   | FileRead
   | {
       kind: 'conflict';
-      file: ProjectFileV1;
+      file: ProjectSnapshot;
       local: LocalProjectFileSummary;
       incoming: ProjectFileSummary;
       busy: boolean;

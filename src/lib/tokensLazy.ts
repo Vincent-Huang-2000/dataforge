@@ -14,7 +14,10 @@ type TokensModule = typeof import('@/engine/tokens');
 let modPromise: Promise<TokensModule> | null = null;
 
 function loadTokens(): Promise<TokensModule> {
-  modPromise ??= import('@/engine/tokens');
+  modPromise ??= import('@/engine/tokens').catch((err) => {
+    modPromise = null;
+    throw err;
+  });
   return modPromise;
 }
 
@@ -42,9 +45,14 @@ export function useExampleTokenCount(example: Example | null | undefined): numbe
     }
     let alive = true;
     const timer = setTimeout(() => {
-      void loadTokens().then((m) => {
-        if (alive) setCount(m.countExample(example));
-      });
+      void loadTokens().then(
+        (m) => {
+          if (alive) setCount(m.countExample(example));
+        },
+        () => {
+          if (alive) setCount(null);
+        },
+      );
     }, 150);
     return () => {
       alive = false;
@@ -64,9 +72,14 @@ export function useTextTokenCount(text: string | null | undefined): number | nul
     }
     let alive = true;
     const timer = setTimeout(() => {
-      void loadTokens().then((m) => {
-        if (alive) setCount(m.countText(text));
-      });
+      void loadTokens().then(
+        (m) => {
+          if (alive) setCount(m.countText(text));
+        },
+        () => {
+          if (alive) setCount(null);
+        },
+      );
     }, 200);
     return () => {
       alive = false;

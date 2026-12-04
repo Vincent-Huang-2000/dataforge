@@ -162,7 +162,7 @@ export function ExportPage() {
 
   // Stored counts where present; lazy o200k estimate for the rest so the
   // tokenizer never lands in the entry bundle.
-  const [estimatedTokens, setEstimatedTokens] = useState<number | null>(null);
+  const [estimatedTokens, setEstimatedTokens] = useState<number | null | 'unavailable'>(null);
   const storedTokens = useMemo(() => {
     let total = 0;
     const missing: Example[] = [];
@@ -182,15 +182,21 @@ export function ExportPage() {
     // Counting thousands of examples on the fly would freeze the page; the
     // Analytics page computes and stores counts in the worker instead.
     if (storedTokens.missing.length > UNCOUNTED_ESTIMATE_LIMIT) return;
-    void countExamplesAsync(storedTokens.missing).then((r) => {
-      if (alive) setEstimatedTokens(r.total);
-    });
+    void countExamplesAsync(storedTokens.missing).then(
+      (r) => {
+        if (alive) setEstimatedTokens(r.total);
+      },
+      () => {
+        if (alive) setEstimatedTokens('unavailable');
+      },
+    );
     return () => {
       alive = false;
     };
   }, [storedTokens]);
   const tooManyUncounted = storedTokens.missing.length > UNCOUNTED_ESTIMATE_LIMIT;
-  const totalTokens = estimatedTokens == null ? null : storedTokens.total + estimatedTokens;
+  const totalTokens =
+    typeof estimatedTokens === 'number' ? storedTokens.total + estimatedTokens : null;
 
   const model = modelId != null ? getModel(modelId) : undefined;
 
@@ -416,7 +422,9 @@ export function ExportPage() {
               {tooManyUncounted
                 ? `tokens uncounted for ${fmtNum(storedTokens.missing.length)} examples · compute them in Analytics`
                 : totalTokens == null
-                  ? 'counting tokens'
+                  ? estimatedTokens === 'unavailable'
+                    ? 'tokens uncounted'
+                    : 'counting tokens'
                   : `about ${fmtNum(totalTokens)} tokens`}
               {data.total > (rows?.length ?? 0) && (
                 <>

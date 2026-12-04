@@ -1,6 +1,6 @@
 /** Restore a validated native project file without touching other projects or restamping rows. */
 import Dexie from 'dexie';
-import type { ProjectFileV1, ProjectSnapshot } from '@/engine/projectFile';
+import type { ProjectSnapshot } from '@/engine/projectFileSchema';
 import type { Example, Project } from '@/engine/types';
 import { db, getProjectExampleCount } from '@/lib/db';
 import { newLocalToken, projectChangeKey, projectGenerationKey } from '@/lib/projectChanges';
@@ -112,7 +112,7 @@ async function copyProject({ project, examples }: ProjectSnapshot): Promise<stri
 }
 
 export function importProjectFile(
-  file: ProjectFileV1,
+  file: ProjectSnapshot,
   choice: ProjectFileChoice = { kind: 'open' },
 ): Promise<ImportResult> {
   return db.transaction('rw', [db.projects, db.examples, db.jobs, db.settings], async () => {

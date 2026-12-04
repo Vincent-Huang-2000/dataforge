@@ -2,6 +2,8 @@ import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectFileV1 } from '@/engine/projectFile';
+import { decodeProjectFile, encodeProjectFile, type ProjectSnapshot } from '@/engine/projectFile';
+import { unzipSync } from 'fflate';
 import { analyzeDataset, cleanExample } from '@/engine/quality';
 import {
   createExample,
@@ -42,8 +44,8 @@ function e(id: string, projectId: string, patch: Partial<Example> = {}): Example
   });
 }
 
-function f(project: Project, examples: Example[]): ProjectFileV1 {
-  return { format: 'dataforge-project', version: 1, exportedAt: 30, project, examples };
+function f(project: Project, examples: Example[]) {
+  return decodeProjectFile(encodeProjectFile({ project, examples }, 30));
 }
 
 async function seed(project: Project, examples: Example[]) {
@@ -51,7 +53,7 @@ async function seed(project: Project, examples: Example[]) {
   await db.examples.bulkAdd(examples);
 }
 
-async function confirmLocal(file: ProjectFileV1) {
+async function confirmLocal(file: ProjectSnapshot) {
   const result = await importProjectFile(file);
   if (result.kind !== 'conflict') throw new Error('Expected an existing local project');
   return result.local;
@@ -133,7 +135,17 @@ describe('project downloads', () => {
     await seed(p('B'), [e('b1', 'B', { messages: [{ role: 'user', content: 'Only in B' }] })]);
     await db.settings.add({ key: 'private-setting', value: 'QA-SETTING-ONLY' });
 
-    expect(await getProjectSnapshot('A')).toEqual({ project: p('A'), examples: [a1, a2] });
+    const snapshot = await getProjectSnapshot('A');
+    expect(snapshot).toEqual({ project: p('A'), examples: [a1, a2] });
+    const first = encodeProjectFile(snapshot, 30);
+    const contents = Object.values(unzipSync(new Uint8Array(first)))
+      .map((b) => new TextDecoder().decode(b))
+      .join('\n');
+    expect(contents).not.toMatch(/QA-SETTING-ONLY|Only in B/);
+    await setFlagged(['a1'], true);
+    const next = encodeProjectFile(await getProjectSnapshot('A'), 31);
+    expect(decodeProjectFile(first).examples[0].flagged).toBe(false);
+    expect(decodeProjectFile(next).examples[0].flagged).toBe(true);
   });
 
   it('saves empty projects but not missing projects', async () => {
@@ -158,6 +170,38 @@ describe('project downloads', () => {
 });
 
 describe('importProjectFile', () => {
+  it.each([1, 2] as const)(
+    'uses the same cancel/copy/replace boundary for V%d bytes',
+    async (version) => {
+      const snapshot = { project: p('A'), examples: [e('file-only', 'A', { reviewed: true })] };
+      const legacy: ProjectFileV1 = {
+        format: 'dataforge-project',
+        version: 1,
+        exportedAt: 30,
+        ...snapshot,
+      };
+      const file = decodeProjectFile(
+        version === 1
+          ? new TextEncoder().encode(JSON.stringify(legacy)).buffer
+          : encodeProjectFile(snapshot, 30),
+      );
+      await seed(p('A'), [e('local-only', 'A')]);
+      const before = await getProjectSnapshot('A');
+      const local = await confirmLocal(file);
+      expect(await getProjectSnapshot('A')).toStrictEqual(before);
+      const copy = await importProjectFile(file, { kind: 'copy' });
+      if (copy.kind !== 'opened') throw new Error('expected copy');
+      expect((await getProjectSnapshot(copy.projectId)).examples[0]).toMatchObject({
+        reviewed: true,
+        projectId: copy.projectId,
+      });
+      expect(await importProjectFile(file, { kind: 'replace', local })).toEqual({
+        kind: 'opened',
+        projectId: 'A',
+      });
+      expect(await getProjectSnapshot('A')).toEqual(snapshot);
+    },
+  );
   it('summarizes the last project or example edit, including empty files', () => {
     const project = p('A');
     const summary = { id: 'A', name: '客服对话', modifiedAt: 10, exampleCount: 0 };

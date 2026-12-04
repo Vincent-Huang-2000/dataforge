@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEve
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Anvil, FlaskConical, FolderOpen, Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { isProjectFileName, PROJECT_FILE_EXTENSION } from '@/engine/projectFile';
+import { isProjectFileName, PROJECT_FILE_EXTENSION } from '@/engine/projectFileSchema';
 import { DEFAULT_MODEL_ID } from '@/engine/registry';
 import { bulkAddExamples } from '@/lib/db';
 import { buildDemoExamples } from '@/lib/demoData';
@@ -139,7 +139,7 @@ export function HomePage() {
       }
       showAction({
         kind: 'conflict',
-        file,
+        file: { project: file.project, examples: file.examples },
         local: result.local,
         incoming: state.kind === 'conflict' ? state.incoming : summarizeSnapshot(file),
         busy: false,

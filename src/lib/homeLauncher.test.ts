@@ -15,9 +15,6 @@ const conflict: NativeFileAction = {
   local: { ...summary, changeToken: null },
   incoming: summary,
   file: {
-    format: 'dataforge-project',
-    version: 1,
-    exportedAt: 20,
     project: {
       id: 'A',
       name: 'Support',

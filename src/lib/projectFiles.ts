@@ -1,7 +1,7 @@
 /** Download a native single-project file from the saved IndexedDB state. */
 import { toast } from 'sonner';
 import { create } from 'zustand';
-import { PROJECT_FILE_EXTENSION } from '@/engine/projectFile';
+import { PROJECT_FILE_EXTENSION } from '@/engine/projectFileSchema';
 import type { Project } from '@/engine/types';
 import { getProjectSnapshot } from '@/lib/db';
 import { writeProjectFile } from '@/lib/workerClient';

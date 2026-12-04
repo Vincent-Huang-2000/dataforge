@@ -1,0 +1,15 @@
+{
+  "format": "dataforge-project",
+  "version": 2,
+  "exportedAt": 1700000002000,
+  "exampleCount": 3,
+  "project": {
+    "id": "package-three",
+    "name": "交接示例 · 三条样本",
+    "description": "两条正文相同的样本可以有不同审核状态。",
+    "targetModelId": null,
+    "datasetType": "sft",
+    "createdAt": 1700000000000,
+    "updatedAt": 1700000001000
+  }
+}

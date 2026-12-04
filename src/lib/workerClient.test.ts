@@ -6,10 +6,11 @@ import type { Example, ImportResult, Project } from '@/engine/types';
 import {
   importFileToProject,
   mergeParseErrors,
-  terminateEngineWorker,
+  readProjectFile,
   writeProjectFile,
 } from '@/lib/workerClient';
-import { engineWorkerApi } from '@/workers/engine.worker';
+import { projectFileWorkerApi } from '@/workers/projectFile.worker';
+import { terminateProjectFileWorker } from '@/lib/projectFileClient';
 
 /** Minimal ImportResult fixture. */
 function importResult(errors: string[]): ImportResult {
@@ -79,10 +80,27 @@ describe('writeProjectFile', () => {
   });
 
   // Exercise the real structured clone performed by postMessage in both directions.
+  let lastPort: MessagePort;
+  let failStartup: boolean;
+  let ignoreStartup: boolean;
+  let holdEncode: (() => void) | undefined;
   beforeEach(() => {
+    failStartup = false;
+    ignoreStartup = false;
+    holdEncode = undefined;
     vi.stubGlobal('Worker', function Worker() {
       const { port1, port2 } = new MessageChannel();
-      expose(engineWorkerApi, port2);
+      lastPort = port1;
+      if (failStartup) queueMicrotask(() => port1.dispatchEvent(new Event('error')));
+      else if (!ignoreStartup) {
+        port2.addEventListener('message', (event) => {
+          if (holdEncode && event.data.path?.[0] === 'encodeProjectFile') {
+            event.stopImmediatePropagation();
+            holdEncode();
+          }
+        });
+        expose(projectFileWorkerApi, port2);
+      }
       return Object.assign(port1, {
         terminate() {
           port1.close();
@@ -93,8 +111,53 @@ describe('writeProjectFile', () => {
   });
 
   afterEach(() => {
-    terminateEngineWorker();
+    terminateProjectFileWorker();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  it('transfers both binary buffers rather than copying them', async () => {
+    let outgoing!: ArrayBuffer;
+    const encode = projectFileWorkerApi.encodeProjectFile;
+    vi.spyOn(projectFileWorkerApi, 'encodeProjectFile').mockImplementation(
+      (...args) => (outgoing = encode(...args)),
+    );
+    const data = await writeProjectFile({ project, examples: [row] }, 30);
+    expect(outgoing.byteLength).toBe(0);
+    const file = new File([], 'A.dfproject');
+    vi.spyOn(file, 'arrayBuffer').mockResolvedValue(data);
+    expect((await readProjectFile(file)).examples[0].id).toBe('a');
+    expect(data.byteLength).toBe(0);
+  });
+
+  it('rejects failed startup and in-flight calls, then creates a fresh endpoint', async () => {
+    failStartup = true;
+    await expect(writeProjectFile({ project, examples: [] }, 30)).rejects.toThrow(/worker/i);
+    failStartup = false;
+    await writeProjectFile({ project, examples: [] }, 30);
+    const entered = new Promise<void>((resolve) => {
+      holdEncode = resolve;
+    });
+    const work = writeProjectFile({ project, examples: [] }, 30);
+    await entered;
+    holdEncode = undefined;
+    lastPort.dispatchEvent(new Event('messageerror'));
+    await expect(work).rejects.toThrow(/worker/i);
+    expect((await writeProjectFile({ project, examples: [] }, 30)).byteLength).toBeGreaterThan(0);
+  });
+
+  it('releases callers when a worker never acknowledges startup', async () => {
+    vi.useFakeTimers();
+    ignoreStartup = true;
+    const rejection = expect(writeProjectFile({ project, examples: [] }, 30)).rejects.toThrow(
+      /did not start/i,
+    );
+    await vi.advanceTimersByTimeAsync(10_000);
+    await rejection;
+    vi.useRealTimers();
+    ignoreStartup = false;
+    expect((await writeProjectFile({ project, examples: [] }, 30)).byteLength).toBeGreaterThan(0);
   });
 
   const invalidFields: [string, Partial<Example>][] = [
