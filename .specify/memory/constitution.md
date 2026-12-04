@@ -1,50 +1,85 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+<!--
+同步影响报告（供评审使用，提交前请删除此注释）
+版本变更：无版本号的模板 → 1.0.0（首版项目章程）。
+修改的原则：无，原模板没有已采纳的规则。
+新增原则：I. 本地处理与网络访问授权；II. 统一的数据集模型；III. 引擎须兼容 Web Worker；
+  IV. 分离持久化状态、界面状态与网络状态；V. 在受影响的边界验证行为。
+新增章节：运行环境与兼容性；开发流程与评审；治理（修订程序、版本规则与合规审查）。
+移除章节：无。
+待办：TODO(RATIFICATION_DATE)：由项目维护者确认本章程的首次批准日期。
+-->
 
-## Core Principles
+# DataForge Studio 项目章程
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+## 核心原则
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+### I. 本地处理与网络访问授权
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+用户无需账号或应用服务器，就必须能够导入本地文件、编辑数据、运行非 AI 质检并导出结果。
+这些操作不得通过网络传输数据集内容。网络访问必须限于用户选定的服务。
+例如，从 Hugging Face 导入数据，并不代表用户授权将本地样本发送给 AI 服务商。
+只有用户主动调用某个 AI 服务时，应用才可向该服务发送本次操作所需的输入。
+应用不得收集遥测数据。凭据只能持久化到 IndexedDB，不得写入 `localStorage`、项目文件或备份；
+携带凭据的请求只能发往为该凭据配置的服务。
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+### II. 统一的数据集模型
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+导入、编辑、质检和导出都必须以 `src/engine/types.ts` 中的 `Example` 和 `Message`
+为已存储样本的结构依据。这些环节必须保留消息角色、推理过程、工具调用标识及结果，
+以及各类数据集特有的字段，例如偏好数据中的采纳回复（`chosen`）和拒绝回复（`rejected`）。
+目标训练框架所需的格式转换只能在导出时进行；按框架要求渲染角色或推理过程时，不得改写已存储的样本。
+修改共享字段时，必须同时考虑已有项目和新导入的数据行。
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+### III. 引擎须兼容 Web Worker
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+`src/engine/` 中的模块必须既能在 Web Worker 中运行，也能在 Node 中运行。
+引擎不得依赖 React、DOM、界面模块或导入模块时产生的副作用。
+界面必须通过 `src/lib/workerClient.ts` 将批量解析、转换、质检扫描、清洗、去重和 token 计数任务交给 Worker。
+传入 Worker 解析的文件缓冲区必须移交所有权，不得克隆，以免数据集规模的操作阻塞处理输入、滚动和选择的主线程。
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+### IV. 分离持久化状态、界面状态与网络状态
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+已保存的项目和样本必须由 Dexie（IndexedDB）管理。界面代码必须通过数据 Hook 读取，
+通过变更函数（mutations）或能维护项目时间戳的现有数据库辅助函数写入。
+Zustand 只能管理选中项、撤销历史、布局偏好等界面状态；
+TanStack Query 只能管理网络读取，例如获取服务商的模型列表。
+两者都不得保存数据集的第二份可写副本。重新打开项目时，必须能看到已持久化的修改。
 
-## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
+### V. 在受影响的边界验证行为
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+引擎或库的行为发生变化时，必须用 Vitest 验证外部可观察的结果。
+例如，修改工具调用的导入逻辑时，必须验证转换后的工具结果仍指向正确的调用；仅验证解析成功还不够。
+AI 操作测试必须使用通过依赖注入提供的对话和存储实现，不得调用线上服务或使用真实密钥。
+界面变更必须在浏览器中实际验证，并向评审者说明执行了什么用户操作、观察到什么结果。仅通过类型检查不足以验证界面行为。
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+## 运行环境与兼容性
+
+生产版应用必须能以静态文件形式部署，且部署的基础路径必须可配置。
+修改导航或资源加载方式后，着陆页、使用哈希路由的工作台以及已有项目书签都必须仍可访问。
+贡献者使用的 Node 版本必须在 `package.json` 声明的范围内，pnpm 则必须使用该文件指定的版本。
+调整导出包面向的训练框架版本时，必须同步更新导出包说明和 `scripts/check-registry.mjs`，
+确保版本检查针对的是用户实际收到的版本。
+
+## 开发流程与评审
+
+- 制订计划时，列出变更涉及的原则及各自的验证方法。如果新增网络请求，写明请求发往何处、
+  发送哪些数据，以及用户通过什么操作授权该请求。
+- 合并应用变更前，必须确认 `pnpm typecheck` 和 `pnpm test` 通过。
+  涉及打包、依赖、路由或 Worker 加载的变更还必须通过 `pnpm build`。
+- 变更涉及数据模型、页面布局或质检工作台时，必须在同一变更中更新 `docs/guides/` 下的对应指南。
+  指南与源码的对应关系见 `AGENTS.md`。
+
+## 治理
+
+本章程是项目决策的依据。每份实施计划和每个拉取请求都必须逐项核对适用的原则。
+评审者必须记录验证依据，或指出哪条规则尚未满足。变更若与章程冲突，必须修改变更方案，
+或暂缓推进，直至相应的章程修订获批。在功能计划中注明例外，并不能豁免该原则。
+
+修订提案必须指出要修改的规则，说明修改原因、对现有代码和已保存数据的影响，以及所需的迁移或后续工作。
+修订须经项目维护者批准方可生效。批准时记录修订日期；章程的首次批准日期只记录一次，此后保留不变。
+
+章程版本独立于应用版本。删除规则或对规则作不兼容的重新定义时，递增主版本号（MAJOR）；
+新增原则、章节或实质性扩充指引时，递增次版本号（MINOR）；
+仅调整措辞且不改变合规要求时，递增补丁版本号（PATCH）。
+
+**版本**：1.0.0 | **首次批准日期**：TODO(RATIFICATION_DATE)：待维护者确认 | **最近修订日期**：2026-12-04
