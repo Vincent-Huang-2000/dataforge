@@ -10,7 +10,7 @@ import type { Project } from '@/engine/types';
 import { getModel } from '@/engine/registry';
 import { deleteProjectCascade } from '@/lib/db';
 import { updateProject } from '@/lib/mutations';
-import { useProjectFileDownload } from '@/lib/projectFiles';
+import { downloadProjectFile, useIsSavingProjectFile } from '@/lib/projectFiles';
 import { fmtNum, fmtRelativeTime } from '@/lib/utils';
 import { TypeBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -34,7 +34,7 @@ export function ProjectCard({
   const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null);
   const [renameValue, setRenameValue] = useState(project.name);
   const [busy, setBusy] = useState(false);
-  const { isSaving, saveProjectFile } = useProjectFileDownload();
+  const isSaving = useIsSavingProjectFile(project.id);
 
   const modelName = project.targetModelId
     ? (getModel(project.targetModelId)?.name ?? 'No target model')
@@ -104,7 +104,7 @@ export function ProjectCard({
               </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={isSaving}
-                onSelect={() => void saveProjectFile(project.id)}
+                onSelect={() => void downloadProjectFile(project.id)}
               >
                 {isSaving ? <Spinner /> : <Download />}
                 {isSaving ? 'Saving project file…' : 'Save project file'}

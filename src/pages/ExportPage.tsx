@@ -21,7 +21,11 @@ import { buildExportBundle, bundleToZip, isExportSupported } from '@/engine/expo
 import { getModel } from '@/engine/registry';
 import { countExamplesAsync } from '@/lib/tokensLazy';
 import { useFilteredExamples, useProject, type ExampleFilters } from '@/lib/hooks';
-import { useProjectFileDownload } from '@/lib/projectFiles';
+import {
+  downloadProjectFile,
+  projectForExportRoute,
+  useIsSavingProjectFile,
+} from '@/lib/projectFiles';
 import { cn, fmtBytes, fmtNum } from '@/lib/utils';
 
 import { Button, buttonVariants } from '@/components/ui/Button';
@@ -105,7 +109,7 @@ function nextPaint(): Promise<void> {
 
 export function ExportPage() {
   const { projectId } = useParams<{ projectId: string }>();
-  const project = useProject(projectId);
+  const project = projectForExportRoute(projectId, useProject(projectId));
   const data = useFilteredExamples(projectId, NO_FILTERS, PAGE);
 
   const [framework, setFramework] = useState<FrameworkId>('jsonl');
@@ -116,7 +120,7 @@ export function ExportPage() {
   const [includeReasoning, setIncludeReasoning] = useState(true);
   const [stripPriorThinking, setStripPriorThinking] = useState(true);
   const [building, setBuilding] = useState(false);
-  const { isSaving, saveProjectFile } = useProjectFileDownload();
+  const isSaving = useIsSavingProjectFile(projectId);
 
   const rows = data?.rows;
 
@@ -264,7 +268,7 @@ export function ExportPage() {
   }
 
   const saveProjectButton = (
-    <Button disabled={isSaving} onClick={() => void saveProjectFile(project.id)}>
+    <Button disabled={isSaving} onClick={() => void downloadProjectFile(project.id)}>
       {isSaving ? <Spinner /> : <Download />}
       {isSaving ? 'Saving project file…' : 'Save project file'}
     </Button>

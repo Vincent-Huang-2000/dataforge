@@ -1,8 +1,9 @@
 import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createExample, type Example, type Project } from '@/engine/types';
 import { db, getProjectSnapshot } from '@/lib/db';
-import { projectFileName } from '@/lib/projectFiles';
+import { downloadProjectFile, projectFileName, projectForExportRoute } from '@/lib/projectFiles';
+import * as workerClient from '@/lib/workerClient';
 
 function p(id: string): Project {
   return {
@@ -33,10 +34,49 @@ async function seed(project: Project, examples: Example[]) {
 }
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await db.delete({ disableAutoOpen: false });
 });
 
 describe('project downloads', () => {
+  it('waits for the new route’s project before offering its file', () => {
+    const a = p('A');
+    const b = p('B');
+    expect(projectForExportRoute('A', a)).toEqual(a);
+    expect(projectForExportRoute('B', a)).toBeUndefined();
+    expect(projectForExportRoute('B', undefined)).toBeUndefined();
+    expect(projectForExportRoute('B', b)).toEqual(b);
+  });
+
+  it('shares a pending download across callers, lets B finish and releases A on failure', async () => {
+    await seed(p('A'), []);
+    await seed(p('B'), []);
+    let releaseA!: () => void;
+    const holdA = new Promise<void>((resolve) => {
+      releaseA = resolve;
+    });
+    const writes: string[] = [];
+    vi.spyOn(workerClient, 'writeProjectFile').mockImplementation(async ({ project }) => {
+      writes.push(project.id);
+      if (project.id === 'A') await holdA;
+      throw new Error(`Could not encode ${project.id}`);
+    });
+
+    const first = downloadProjectFile('A');
+    let second: Promise<void> | undefined;
+    try {
+      await expect(downloadProjectFile('B')).rejects.toThrow('Could not encode B');
+      second = downloadProjectFile('A');
+    } finally {
+      releaseA();
+      await Promise.allSettled([first, second]);
+    }
+    expect(writes.toSorted()).toEqual(['A', 'B']);
+
+    await expect(downloadProjectFile('A')).rejects.toThrow('Could not encode A');
+    expect(writes.filter((id) => id === 'A')).toHaveLength(2);
+  });
+
   it('reads every type from A and nothing from B', async () => {
     const a1 = e('a1', 'A', {
       messages: [{ role: 'assistant', content: '已送达。', reasoning: '先查状态。' }],

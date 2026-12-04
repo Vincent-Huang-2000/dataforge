@@ -146,7 +146,7 @@
 
 | 名称 | 组件 | 用途 |
 |---|---|---|
-| 项目文件保存区 | 页面内 Project file section | Save project file 下载当前项目的资料、全部已保存样本及标注，不受训练导出的类型、选项和预览条数限制。与主页项目卡片的保存操作相同。 |
+| 项目文件保存区 | 页面内 Project file section | Save project file 下载当前项目的资料、全部已保存样本及标注，不受训练导出的类型、选项和预览条数限制。切换项目后等新项目加载再显示；文件生成期间，主页卡片和此处的保存操作对该项目同时禁用，其他项目仍可保存。 |
 | 框架选择网格 | `FrameworkCard` 列表 | 选择 JSONL、Axolotl、TRL、LLaMA-Factory、MS-SWIFT、Unsloth 或 OpenAI FT 等目标格式；不支持当前数据类型的卡片会禁用（如 Pretrain 下的 OpenAI FT、Alpaca、ShareGPT）。 |
 | 导出选项面板 | `ExportOptionsPanel` | 选择目标模型、自动分配 train/validation/test、是否拆分文件、是否包含 system / reasoning、以及先前 thinking 的处理方式。 |
 | 导出预览 | `ExportPreview` | 使用首批样本实时生成结果，按输出文件分标签展示，便于导出前检查。 |

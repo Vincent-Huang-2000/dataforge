@@ -1,12 +1,18 @@
 /** Download a native single-project file from the saved IndexedDB state. */
-import { useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { create } from 'zustand';
 import { PROJECT_FILE_EXTENSION } from '@/engine/projectFile';
+import type { Project } from '@/engine/types';
 import { getProjectSnapshot } from '@/lib/db';
 import { writeProjectFile } from '@/lib/workerClient';
 
 // Windows device names are reserved even when followed by a file extension.
 const RESERVED_DEVICE_NAME = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³]) *(?:\.|$)/i;
+
+/** A live query can retain the previous route's project until the next read settles. */
+export function projectForExportRoute(routeId: string | undefined, project: Project | undefined) {
+  return project?.id === routeId ? project : undefined;
+}
 
 export function projectFileName(name: string): string {
   const stem = name.replace(/[\p{Cc}<>:"/\\|?*]/gu, '-').replace(/[.\s]+$/u, '');
@@ -14,7 +20,7 @@ export function projectFileName(name: string): string {
   return `${safeStem}${PROJECT_FILE_EXTENSION}`;
 }
 
-export async function downloadProjectFile(projectId: string): Promise<void> {
+async function downloadSnapshot(projectId: string): Promise<void> {
   const snapshot = await getProjectSnapshot(projectId);
   const data = await writeProjectFile(snapshot, Date.now());
   const blob = new Blob([data], { type: 'application/octet-stream' });
@@ -32,27 +38,28 @@ export async function downloadProjectFile(projectId: string): Promise<void> {
   }
 }
 
-export function useProjectFileDownload() {
-  const [isSaving, setIsSaving] = useState(false);
-  const inFlight = useRef(false);
+// A download outlives the card or Export page that started it.
+const usePendingDownloads = create<ReadonlyMap<string, Promise<void>>>(() => new Map());
 
-  async function saveProjectFile(projectId: string) {
-    if (inFlight.current) return;
-    inFlight.current = true;
-    setIsSaving(true);
-    const toastId = toast.loading('Saving project file…');
-    try {
-      await downloadProjectFile(projectId);
-      toast.success('Project file download started', { id: toastId });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not save project file', {
-        id: toastId,
-      });
-    } finally {
-      inFlight.current = false;
-      setIsSaving(false);
-    }
-  }
+export function useIsSavingProjectFile(projectId: string | undefined): boolean {
+  return usePendingDownloads((pending) => projectId !== undefined && pending.has(projectId));
+}
 
-  return { isSaving, saveProjectFile };
+export function downloadProjectFile(projectId: string): Promise<void> {
+  const pending = usePendingDownloads.getState();
+  const existing = pending.get(projectId);
+  if (existing) return existing;
+
+  const download = downloadSnapshot(projectId).finally(() => {
+    const remaining = new Map(usePendingDownloads.getState());
+    remaining.delete(projectId);
+    usePendingDownloads.setState(remaining, true);
+  });
+  usePendingDownloads.setState(new Map(pending).set(projectId, download), true);
+  toast.promise(download, {
+    loading: 'Saving project file…',
+    success: 'Project file download started',
+    error: (err: unknown) => (err instanceof Error ? err.message : 'Could not save project file'),
+  });
+  return download;
 }
