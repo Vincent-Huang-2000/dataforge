@@ -9,7 +9,7 @@ import { useRef, useState, type ChangeEvent } from 'react';
 import { Download, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Example, Project, ProviderConfig } from '@/engine/types';
-import { db, type SettingEntry } from '@/lib/db';
+import { db, getBackupSettings, type SettingEntry } from '@/lib/db';
 import { withUndo } from '@/lib/undo';
 import { fmtNum } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
@@ -67,7 +67,7 @@ export function BackupSection() {
         db.projects.toArray(),
         db.examples.toArray(),
         db.providers.toArray(),
-        db.settings.toArray(),
+        getBackupSettings(),
       ]);
       const payload = {
         version: 2,
@@ -76,8 +76,7 @@ export function BackupSection() {
         examples,
         // API keys never leave the browser, not even inside backups.
         providers: providers.map(({ apiKey: _apiKey, ...rest }) => rest),
-        // Access tokens (e.g. hf-token) stay local for the same reason.
-        settings: settings.filter((s) => !s.key.toLowerCase().includes('token')),
+        settings,
       };
       const blob = new Blob([JSON.stringify(payload)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);

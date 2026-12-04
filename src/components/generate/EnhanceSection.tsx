@@ -13,6 +13,7 @@ import { Wand2 } from 'lucide-react';
 import type { Job } from '@/engine/types';
 import { enhanceExamples, type EnhanceOp } from '@/lib/ai/enhance';
 import { db } from '@/lib/db';
+import { projectPath } from '@/lib/projectRoute';
 import { withUndo } from '@/lib/undo';
 import { cn, fmtNum } from '@/lib/utils';
 import type { ProviderSelection } from '@/components/shared/ProviderModelPicker';
@@ -65,7 +66,7 @@ export function EnhanceSection({
       toast.success(
         <span>
           Enhanced {fmtNum(final.done)} examples.{' '}
-          <Link to={`/p/${projectId}/data`} className="text-accent hover:underline">
+          <Link to={projectPath(projectId, 'data')} className="text-accent hover:underline">
             Open data
           </Link>
         </span>,

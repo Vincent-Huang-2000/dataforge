@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { Sparkles } from 'lucide-react';
 import type { Job } from '@/engine/types';
 import { generateSynthetic, type SyntheticTechnique } from '@/lib/ai/generate';
+import { projectPath } from '@/lib/projectRoute';
 import { cn, fmtNum } from '@/lib/utils';
 import type { ProviderSelection } from '@/components/shared/ProviderModelPicker';
 import { Button } from '@/components/ui/Button';
@@ -58,7 +59,7 @@ export function SyntheticSection({
       toast.success(
         <span>
           Created {fmtNum(created.length)} examples.{' '}
-          <Link to={`/p/${projectId}/data`} className="text-accent hover:underline">
+          <Link to={projectPath(projectId, 'data')} className="text-accent hover:underline">
             Open data
           </Link>
         </span>,

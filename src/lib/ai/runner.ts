@@ -22,6 +22,7 @@ import type {
   ProviderConfig,
 } from '@/engine/types';
 import { db, type CacheEntry } from '@/lib/db';
+import { beginProjectWrites, ProjectReplacedError } from '@/lib/projectWrites';
 import { getAdapter } from '@/lib/providers';
 
 // ---------------------------------------------------------------------------
@@ -60,6 +61,21 @@ export interface MinimalDb {
  */
 export function resolveDb(override?: MinimalDb): MinimalDb {
   return override ?? db;
+}
+
+/** Injected in-memory jobs have no shared project files. Real sample writes must be fenced. */
+async function batchDatabase(database: MinimalDb, projectId: string): Promise<MinimalDb> {
+  if (database !== db) return database;
+  const commit = await beginProjectWrites(projectId);
+  return {
+    jobs: database.jobs,
+    cache: database.cache,
+    examples: {
+      get: (id) => database.examples.get(id),
+      update: (id, changes) => commit(() => database.examples.update(id, changes)),
+      bulkAdd: (rows) => commit(() => database.examples.bulkAdd(rows)),
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -204,7 +220,7 @@ export interface RunBatchOptions<T> {
    */
   params: Record<string, unknown>;
   /** Process one item. Throwing marks the attempt failed (one retry granted). */
-  worker: (item: T, signal: AbortSignal) => Promise<void>;
+  worker: (item: T, signal: AbortSignal, database: MinimalDb) => Promise<void>;
   /** Called with a job snapshot after every persisted progress write. */
   onProgress?: (job: Job) => void;
   /** Optional database double (tests). */
@@ -293,13 +309,17 @@ export function runBatch<T>(opts: RunBatchOptions<T>): BatchHandle {
     opts.onProgress?.(snapshot());
   };
 
-  const runItem = async (item: T): Promise<void> => {
+  const runItem = async (item: T, itemDb: MinimalDb): Promise<void> => {
     let succeeded = false;
     for (let attempt = 0; attempt < 2 && !succeeded; attempt++) {
       try {
-        await opts.worker(item, controller.signal);
+        await opts.worker(item, controller.signal, itemDb);
         succeeded = true;
       } catch (err) {
+        if (err instanceof ProjectReplacedError) {
+          job.error = err.message;
+          controller.abort();
+        }
         // Cancelled mid-flight: count the item neither done nor failed.
         if (controller.signal.aborted) return;
         const message = err instanceof Error ? err.message : String(err);
@@ -317,6 +337,7 @@ export function runBatch<T>(opts: RunBatchOptions<T>): BatchHandle {
 
   const promise = (async (): Promise<Job> => {
     try {
+      const itemDb = await batchDatabase(database, opts.projectId);
       await database.jobs.add(snapshot());
       lastWrite = Date.now();
       opts.onProgress?.(snapshot());
@@ -331,7 +352,7 @@ export function runBatch<T>(opts: RunBatchOptions<T>): BatchHandle {
           const index = next;
           next += 1;
           if (index >= total) return;
-          await runItem(opts.items[index]);
+          await runItem(opts.items[index], itemDb);
         }
       };
       await Promise.all(Array.from({ length: laneCount }, () => lane()));

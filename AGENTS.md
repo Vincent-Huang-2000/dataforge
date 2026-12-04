@@ -117,7 +117,7 @@ node scripts/check-registry.mjs   # 模型注册表 freshness 报告（无需 AP
 | `vite.config.ts` | 构建 + 测试配置 + `@` alias + 双入口 |
 | `scripts/check-registry.mjs` | 注册表 freshness 检查（`SHIPPED` 映射须与 `exporters/readme.ts` 同步） |
 
-**路由清单**（HashRouter）：`/`(HomePage)、`/settings`(SettingsPage)、`/p/:projectId`(WorkbenchLayout 外壳) 下嵌套 `data`/`import`/`generate`/`quality`/`analytics`/`export`。
+**路由清单**（HashRouter）：`/`(HomePage)、`/settings`(SettingsPage)；`/p/:projectId`（原有书签）与 `/pf/:encodedProjectId`（编码 ID）共用 WorkbenchLayout 和 `data`/`import`/`generate`/`quality`/`analytics`/`export` 子页。项目链接由 `src/lib/projectRoute.ts` 构造。
 
 ## Runtime/Tooling Preferences
 

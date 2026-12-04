@@ -3,7 +3,7 @@
  * filtering, sorting and pagination behave identically across surfaces.
  */
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from '@/lib/db';
+import { db, getProjectCounts } from '@/lib/db';
 import type { DatasetType, Example, Job, Project, ProviderConfig, SplitName } from '@/engine/types';
 
 export function useProjects(): Project[] | undefined {
@@ -15,16 +15,7 @@ export function useProject(projectId: string | undefined): Project | undefined {
 }
 
 export function useProjectCounts(): Record<string, number> | undefined {
-  return useLiveQuery(async () => {
-    const projects = await db.projects.toArray();
-    const counts: Record<string, number> = {};
-    await Promise.all(
-      projects.map(async (p) => {
-        counts[p.id] = await db.examples.where('projectId').equals(p.id).count();
-      }),
-    );
-    return counts;
-  }, []);
+  return useLiveQuery(getProjectCounts, []);
 }
 
 export interface ExampleFilters {
@@ -145,8 +136,11 @@ export function useFilteredDataset(
   }, [projectId, JSON.stringify(filters), page.offset, page.limit]);
 }
 
-export function useExample(id: string | null | undefined): Example | undefined {
-  return useLiveQuery(() => (id ? db.examples.get(id) : undefined), [id]);
+export function useExample(projectId: string, id: string): Example | null | undefined {
+  const row = useLiveQuery(async () => (await db.examples.get(id)) ?? null, [projectId, id]);
+  // Live queries can return the old result on the first render of a new route.
+  if (row && (row.id !== id || row.projectId !== projectId)) return null;
+  return row;
 }
 
 export function useActiveJobs(projectId?: string): Job[] | undefined {

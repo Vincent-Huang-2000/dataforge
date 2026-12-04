@@ -13,6 +13,7 @@ import { GitCompare } from 'lucide-react';
 import type { Job } from '@/engine/types';
 import { buildPreferencePairs } from '@/lib/ai/preference';
 import { db } from '@/lib/db';
+import { projectPath } from '@/lib/projectRoute';
 import { fmtNum } from '@/lib/utils';
 import type { ProviderSelection } from '@/components/shared/ProviderModelPicker';
 import { Button } from '@/components/ui/Button';
@@ -54,7 +55,10 @@ export function PreferenceSection({
       toast.success(
         <span>
           {fmtNum(created.length)} pairs created.{' '}
-          <Link to={`/p/${projectId}/data?type=preference`} className="text-accent hover:underline">
+          <Link
+            to={{ pathname: projectPath(projectId, 'data'), search: '?type=preference' }}
+            className="text-accent hover:underline"
+          >
             Open pairs
           </Link>
         </span>,

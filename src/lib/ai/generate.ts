@@ -21,7 +21,6 @@ import {
 import {
   cachedChat,
   pairToMessages,
-  resolveDb,
   runBatch,
   uncacheChat,
   type BatchHandle,
@@ -155,8 +154,6 @@ export function generateSynthetic(opts: GenerateSyntheticOptions): BatchHandle {
     throw new Error('magpie-style generation requires a topic');
   }
 
-  const database = resolveDb(opts.dbOverride);
-
   // One nonce per RUN: identical settings still get fresh generations on a
   // re-run (distinct cache keys), while batches within this run stay cacheable
   // for the per-item retry.
@@ -179,7 +176,7 @@ export function generateSynthetic(opts: GenerateSyntheticOptions): BatchHandle {
 
   // Seeds are loaded once, lazily, and shared by every batch worker.
   let seedsPromise: Promise<SeedPair[]> | undefined;
-  const loadSeeds = (): Promise<SeedPair[]> => {
+  const loadSeeds = (database: MinimalDb): Promise<SeedPair[]> => {
     seedsPromise ??= (async () => {
       const seeds: SeedPair[] = [];
       for (const id of opts.seedExampleIds ?? []) {
@@ -193,17 +190,17 @@ export function generateSynthetic(opts: GenerateSyntheticOptions): BatchHandle {
     return seedsPromise;
   };
 
-  const buildPrompt = async (batch: BatchSpec): Promise<PromptPair> => {
+  const buildPrompt = async (batch: BatchSpec, database: MinimalDb): Promise<PromptPair> => {
     switch (opts.technique) {
       case 'self-instruct':
         return buildSelfInstructPrompt({
-          seeds: await loadSeeds(),
+          seeds: await loadSeeds(database),
           count: batch.count,
           batchIndex: batch.batchIndex,
         });
       case 'evol-instruct':
         return buildEvolInstructPrompt({
-          seeds: await loadSeeds(),
+          seeds: await loadSeeds(database),
           count: batch.count,
           direction: batch.batchIndex % 2 === 0 ? 'depth' : 'breadth',
           batchIndex: batch.batchIndex,
@@ -230,8 +227,8 @@ export function generateSynthetic(opts: GenerateSyntheticOptions): BatchHandle {
     items,
     params,
     dbOverride: opts.dbOverride,
-    worker: async (batch, signal) => {
-      const pair = await buildPrompt(batch);
+    worker: async (batch, signal, database) => {
+      const pair = await buildPrompt(batch, database);
       const request = {
         model: opts.model,
         messages: pairToMessages({

@@ -1,8 +1,9 @@
 /**
  * Export workbench — /p/:projectId/export.
  *
- * Flow top to bottom: framework grid, options, live preview (first 3 exported
- * examples), download row. The exported dataset type defaults to the dominant
+ * A project file saves the whole project. Training exports use the framework
+ * grid, options, live preview (first 3 examples), and download row.
+ * The exported dataset type defaults to the dominant
  * type among the project's examples and can be switched via a compact
  * selector (the engine writes only matching examples and records skipped ones
  * in metadata.json); frameworks that cannot represent the chosen type are
@@ -10,7 +11,7 @@
  * the spinner shows before a long synchronous build.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { Download, PackageOpen, Upload } from 'lucide-react';
 
@@ -20,6 +21,12 @@ import { buildExportBundle, bundleToZip, isExportSupported } from '@/engine/expo
 import { getModel } from '@/engine/registry';
 import { countExamplesAsync } from '@/lib/tokensLazy';
 import { useFilteredExamples, useProject, type ExampleFilters } from '@/lib/hooks';
+import {
+  downloadProjectFile,
+  projectForExportRoute,
+  useIsSavingProjectFile,
+} from '@/lib/projectFiles';
+import { useRouteProjectId } from '@/lib/projectRoute';
 import { cn, fmtBytes, fmtNum } from '@/lib/utils';
 
 import { Button, buttonVariants } from '@/components/ui/Button';
@@ -102,8 +109,8 @@ function nextPaint(): Promise<void> {
 }
 
 export function ExportPage() {
-  const { projectId } = useParams<{ projectId: string }>();
-  const project = useProject(projectId);
+  const projectId = useRouteProjectId();
+  const project = projectForExportRoute(projectId, useProject(projectId));
   const data = useFilteredExamples(projectId, NO_FILTERS, PAGE);
 
   const [framework, setFramework] = useState<FrameworkId>('jsonl');
@@ -114,6 +121,7 @@ export function ExportPage() {
   const [includeReasoning, setIncludeReasoning] = useState(true);
   const [stripPriorThinking, setStripPriorThinking] = useState(true);
   const [building, setBuilding] = useState(false);
+  const isSaving = useIsSavingProjectFile(projectId);
 
   const rows = data?.rows;
 
@@ -260,18 +268,28 @@ export function ExportPage() {
     );
   }
 
+  const saveProjectButton = (
+    <Button disabled={isSaving} onClick={() => void downloadProjectFile(project.id)}>
+      {isSaving ? <Spinner /> : <Download />}
+      {isSaving ? 'Saving project file…' : 'Save project file'}
+    </Button>
+  );
+
   if (data.projectTotal === 0) {
     return (
       <div className="flex h-full items-center justify-center overflow-y-auto p-6">
         <EmptyState
           icon={PackageOpen}
           title="Nothing to export yet"
-          description="Add examples first. Import a file or generate data, then come back to package it."
+          description="Save this empty project, or add examples to download a training bundle."
           action={
-            <Link to="../import" className={cn(buttonVariants({ variant: 'solid', size: 'sm' }))}>
-              <Upload />
-              Import data
-            </Link>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Link to="../import" className={cn(buttonVariants({ variant: 'solid', size: 'sm' }))}>
+                <Upload />
+                Import data
+              </Link>
+              {saveProjectButton}
+            </div>
           }
           className="w-full max-w-xl"
         />
@@ -290,9 +308,22 @@ export function ExportPage() {
         <header className="animate-rise" style={rise()}>
           <h1 className="text-ink text-lg font-semibold">Export</h1>
           <p className="text-ink-dim mt-0.5 text-[13px]">
-            Pick a framework, tune the options, download a training-ready bundle.
+            Save your project or choose a framework to download a training-ready bundle.
           </p>
         </header>
+
+        <section
+          className="panel animate-rise flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+          style={rise()}
+        >
+          <div>
+            <h2 className="tech-label">Project file</h2>
+            <p className="text-ink-dim mt-1 text-[13px]">
+              Includes all saved examples and annotations across every type and split.
+            </p>
+          </div>
+          {saveProjectButton}
+        </section>
 
         <section className="animate-rise" style={rise()}>
           <div className="mb-2 flex items-center justify-between gap-2">

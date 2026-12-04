@@ -7,9 +7,9 @@
  * (file import, quality analysis, cleaning, duplicate detection, benchmark
  * decontamination, token counting).
  *
- * All heavy lifting — parsing, detection, conversion, analysis, dedup —
- * happens inside the worker; this module only marshals data across the
- * postMessage boundary (transferring ArrayBuffers instead of copying them).
+ * Parsing, conversion, analysis and file encoding run in the worker. The
+ * client checks opaque project metadata before postMessage can change it,
+ * and transfers binary payloads rather than copying them.
  */
 
 import { transfer, wrap } from 'comlink';
@@ -26,6 +26,12 @@ import type {
   SplitName,
 } from '@/engine/types';
 import type { ParsedFile, ParseFileInput } from '@/engine/importers';
+import {
+  isProjectFileName,
+  validateProjectFileMetadata,
+  validateProjectSnapshot,
+} from '@/engine/projectFile';
+import type { ProjectFileV1, ProjectSnapshot } from '@/engine/projectFile';
 import type {
   BenchmarkSample,
   ContaminationHit,
@@ -73,6 +79,10 @@ export interface CleanedExample {
  * unit-testable in Node without a worker.
  */
 export interface EngineWorkerApi {
+  /** Validates and decodes a native single-project archive. */
+  decodeProjectFile(data: ArrayBuffer): ProjectFileV1;
+  /** Encodes a native archive and transfers the resulting buffer to the caller. */
+  encodeProjectFile(snapshot: ProjectSnapshot, exportedAt: number): ArrayBuffer;
   /** Parses an uploaded file (name + bytes) into rows or a text document. */
   parseFile(input: ParseFileInput): Promise<ParsedFile>;
   /**
@@ -152,6 +162,29 @@ export function terminateEngineWorker(): void {
 // Convenience wrappers
 // ---------------------------------------------------------------------------
 
+export async function readProjectFile(file: File): Promise<ProjectFileV1> {
+  const data = await file.arrayBuffer();
+  return getEngineWorker().decodeProjectFile(transfer(data, [data]));
+}
+
+export async function writeProjectFile(
+  snapshot: ProjectSnapshot,
+  exportedAt: number,
+): Promise<ArrayBuffer> {
+  const contents = { project: snapshot.project, examples: snapshot.examples };
+  validateProjectFileMetadata(contents.examples);
+  try {
+    return await getEngineWorker().encodeProjectFile(contents, exportedAt);
+  } catch (err) {
+    // A field outside the opaque records may itself be uncloneable. Only walk the
+    // full model here if postMessage failed before the worker could name that field.
+    if (err instanceof Error && err.name === 'DataCloneError') {
+      validateProjectSnapshot(contents, exportedAt);
+    }
+    throw err;
+  }
+}
+
 /** Pipeline phase reported by {@link importFileToProject}. */
 export type ImportPhase = 'parsing' | 'detecting' | 'converting';
 
@@ -190,6 +223,9 @@ export async function importFileToProject(
   projectId: string,
   onPhase?: (phase: ImportPhase) => void,
 ): Promise<ImportFileOutcome> {
+  if (isProjectFileName(file.name)) {
+    throw new Error('Open project files from Home → Open file.');
+  }
   const api = getEngineWorker();
 
   onPhase?.('parsing');

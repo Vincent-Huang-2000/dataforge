@@ -7,7 +7,7 @@
  * with TargetPicker and reports through a shared JobProgress readout.
  */
 import { useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useRouteProjectId } from '@/lib/projectRoute';
 import {
   ProviderModelPicker,
   type ProviderSelection,
@@ -18,7 +18,7 @@ import { PreferenceSection } from '@/components/generate/PreferenceSection';
 import { JudgeSection } from '@/components/generate/JudgeSection';
 
 export function GeneratePage() {
-  const { projectId } = useParams<{ projectId: string }>();
+  const projectId = useRouteProjectId();
   const [provider, setProvider] = useState<ProviderSelection | null>(null);
 
   if (!projectId) return null;

@@ -53,6 +53,7 @@ import { PretrainEditor } from './PretrainEditor';
 import { RlEditor } from './RlEditor';
 
 export interface InspectorPanelProps {
+  projectId: string;
   exampleId: string;
   onClose: () => void;
   /** Ordered ids matching the grid's current filter, for prev/next navigation. */
@@ -135,6 +136,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 const DISCARD_PROMPT = 'Discard unsaved changes?';
 
 export function InspectorPanel({
+  projectId,
   exampleId,
   onClose,
   filteredIds,
@@ -142,7 +144,7 @@ export function InspectorPanel({
   isMaximized = false,
   onToggleMaximize,
 }: InspectorPanelProps) {
-  const example = useExample(exampleId);
+  const example = useExample(projectId, exampleId);
 
   const [draftState, setDraftState] = useState<DraftState | null>(null);
   const [tagInput, setTagInput] = useState('');
@@ -212,7 +214,7 @@ export function InspectorPanel({
 
   // Focus the panel root so j/k and Ctrl+S work without a click inside.
   const rootRef = useRef<HTMLDivElement>(null);
-  const loaded = example !== undefined;
+  const loaded = example != null;
   useEffect(() => {
     if (loaded) rootRef.current?.focus();
   }, [exampleId, loaded]);
@@ -235,7 +237,7 @@ export function InspectorPanel({
           </Tip>
         </div>
         <div className="flex flex-1 items-center justify-center">
-          <Spinner />
+          {example === null ? 'Example not found in this project.' : <Spinner />}
         </div>
       </div>
     );

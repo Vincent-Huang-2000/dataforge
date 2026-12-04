@@ -3,7 +3,7 @@
  * page content in a no-overflow main region (pages own their own scroll).
  */
 import { useEffect } from 'react';
-import { Link, Outlet, useParams } from 'react-router-dom';
+import { Link, Outlet } from 'react-router-dom';
 import { CircleAlert } from 'lucide-react';
 import { buttonVariants } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Controls';
@@ -11,10 +11,11 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { NavRail } from '@/components/layout/NavRail';
 import { TopBar } from '@/components/layout/TopBar';
 import { useProject, useProjects } from '@/lib/hooks';
+import { useRouteProjectId } from '@/lib/projectRoute';
 import { useUndoStore } from '@/lib/undo';
 
 export function WorkbenchLayout() {
-  const { projectId } = useParams<{ projectId: string }>();
+  const projectId = useRouteProjectId();
   const projects = useProjects();
   const project = useProject(projectId);
 

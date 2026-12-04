@@ -6,10 +6,11 @@
  * (benchmark n-gram screen). Heavy work runs in the engine worker; every
  * bulk write is undoable.
  */
-import { Link, useParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { ShieldCheck, Upload } from 'lucide-react';
 
 import { useProject, useProjectCounts } from '@/lib/hooks';
+import { useRouteProjectId } from '@/lib/projectRoute';
 import { cn } from '@/lib/utils';
 import { buttonVariants } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Controls';
@@ -20,7 +21,7 @@ import { DedupSection } from '@/components/quality/DedupSection';
 import { DecontaminateSection } from '@/components/quality/DecontaminateSection';
 
 export function QualityPage() {
-  const { projectId } = useParams<{ projectId: string }>();
+  const projectId = useRouteProjectId();
   const project = useProject(projectId);
   const counts = useProjectCounts();
   const total = projectId ? counts?.[projectId] : undefined;

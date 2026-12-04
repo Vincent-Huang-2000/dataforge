@@ -10,7 +10,6 @@ import { buildJudgePrompt, conversationTranscript, extractStrictJson } from './p
 import {
   cachedChat,
   pairToMessages,
-  resolveDb,
   runBatch,
   type BatchHandle,
   type ChatFn,
@@ -107,8 +106,6 @@ export function toQualityScore(scores: JudgeScores): number {
  * @returns The {@link BatchHandle} of the underlying job.
  */
 export function judgeExamples(opts: JudgeExamplesOptions): BatchHandle {
-  const database = resolveDb(opts.dbOverride);
-
   return runBatch<string>({
     projectId: opts.projectId,
     kind: 'llm-judge',
@@ -119,7 +116,7 @@ export function judgeExamples(opts: JudgeExamplesOptions): BatchHandle {
       exampleCount: opts.exampleIds.length,
     },
     dbOverride: opts.dbOverride,
-    worker: async (exampleId, signal) => {
+    worker: async (exampleId, signal, database) => {
       const example = await database.examples.get(exampleId);
       if (example === undefined) throw new Error(`example ${exampleId} not found`);
 

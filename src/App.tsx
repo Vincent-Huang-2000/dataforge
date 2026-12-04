@@ -5,6 +5,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip';
 import { CommandPalette } from '@/components/layout/CommandPalette';
 import { db } from '@/lib/db';
 import { useGlobalHotkeys } from '@/lib/hotkeys';
+import { WORKBENCH_ROUTES } from '@/lib/projectRoute';
 import { useUiStore } from '@/lib/store';
 
 import { WorkbenchLayout } from '@/components/layout/WorkbenchLayout';
@@ -45,15 +46,17 @@ export default function App() {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/p/:projectId" element={<WorkbenchLayout />}>
-          <Route index element={<Navigate to="data" replace />} />
-          <Route path="data" element={<DatasetPage />} />
-          <Route path="import" element={<ImportPage />} />
-          <Route path="generate" element={<GeneratePage />} />
-          <Route path="quality" element={<QualityPage />} />
-          <Route path="analytics" element={<AnalyticsPage />} />
-          <Route path="export" element={<ExportPage />} />
-        </Route>
+        {Object.values(WORKBENCH_ROUTES).map((path) => (
+          <Route key={path} path={path} element={<WorkbenchLayout />}>
+            <Route index element={<Navigate to="data" replace />} />
+            <Route path="data" element={<DatasetPage />} />
+            <Route path="import" element={<ImportPage />} />
+            <Route path="generate" element={<GeneratePage />} />
+            <Route path="quality" element={<QualityPage />} />
+            <Route path="analytics" element={<AnalyticsPage />} />
+            <Route path="export" element={<ExportPage />} />
+          </Route>
+        ))}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <CommandPalette />

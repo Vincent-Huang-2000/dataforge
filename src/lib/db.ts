@@ -9,6 +9,8 @@
  *    never shipped anywhere — BYOK threat model documented in README).
  */
 import Dexie, { type EntityTable } from 'dexie';
+import { projectChangeKey, projectGenerationKey, trackProjectChanges } from '@/lib/projectChanges';
+import type { ProjectSnapshot } from '@/engine/projectFile';
 import type { Example, Job, Project, ProviderConfig } from '@/engine/types';
 
 export interface CacheEntry {
@@ -23,13 +25,18 @@ export interface SettingEntry {
   value: unknown;
 }
 
+interface LocalProjectToken {
+  key: ReturnType<typeof projectChangeKey | typeof projectGenerationKey>;
+  value: string;
+}
+
 export class DataForgeDB extends Dexie {
   projects!: EntityTable<Project, 'id'>;
   examples!: EntityTable<Example, 'id'>;
   jobs!: EntityTable<Job, 'id'>;
   providers!: EntityTable<ProviderConfig, 'id'>;
   cache!: EntityTable<CacheEntry, 'key'>;
-  settings!: EntityTable<SettingEntry, 'key'>;
+  settings!: EntityTable<SettingEntry | LocalProjectToken, 'key'>;
 
   constructor() {
     super('dataforge-v2');
@@ -43,10 +50,19 @@ export class DataForgeDB extends Dexie {
       cache: 'key, createdAt',
       settings: 'key',
     });
+    this.use(trackProjectChanges);
   }
 }
 
 export const db = new DataForgeDB();
+
+/** Only string-keyed application settings belong in portable global backups. */
+export async function getBackupSettings(): Promise<SettingEntry[]> {
+  const settings = await db.settings.toArray();
+  return settings.filter(
+    (s): s is SettingEntry => typeof s.key === 'string' && !s.key.toLowerCase().includes('token'),
+  );
+}
 
 /** Ask the browser not to evict our data (Safari purges after 7 idle days). */
 export async function requestPersistentStorage(): Promise<boolean> {
@@ -87,6 +103,26 @@ export async function getProjectExampleCount(projectId: string): Promise<number>
   return db.examples.where('projectId').equals(projectId).count();
 }
 
+export async function getProjectCounts(): Promise<Record<string, number>> {
+  const projects = await db.projects.toArray();
+  const counts: Record<string, number> = Object.create(null);
+  await Promise.all(
+    projects.map(async ({ id }) => {
+      counts[id] = await getProjectExampleCount(id);
+    }),
+  );
+  return counts;
+}
+
+export async function getProjectSnapshot(projectId: string): Promise<ProjectSnapshot> {
+  return db.transaction('r', [db.projects, db.examples], async () => {
+    const project = await db.projects.get(projectId);
+    if (!project) throw new Error('Project no longer exists.');
+    const examples = await db.examples.where('projectId').equals(projectId).toArray();
+    return { project, examples };
+  });
+}
+
 export async function bulkAddExamples(examples: Example[]): Promise<void> {
   if (examples.length === 0) return;
   const projectId = examples[0]?.projectId;
@@ -103,9 +139,10 @@ export async function bulkAddExamples(examples: Example[]): Promise<void> {
 }
 
 export async function deleteProjectCascade(projectId: string): Promise<void> {
-  await db.transaction('rw', [db.projects, db.examples, db.jobs], async () => {
+  await db.transaction('rw', [db.projects, db.examples, db.jobs, db.settings], async () => {
     await db.examples.where('projectId').equals(projectId).delete();
     await db.jobs.where('projectId').equals(projectId).delete();
     await db.projects.delete(projectId);
+    await db.settings.bulkDelete([projectChangeKey(projectId), projectGenerationKey(projectId)]);
   });
 }

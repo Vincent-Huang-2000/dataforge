@@ -19,7 +19,7 @@ Quality 页由四个相互独立的工具组成：
 | Dedup | 查找精确重复和近重复分组 | `exactDuplicates` / `nearDuplicates` | `DedupSection.tsx` |
 | Decontaminate | 发现与基准样本的逐字 n-gram 重合 | `decontaminate` | `DecontaminateSection.tsx` |
 
-所有工具均在 `/p/:projectId/quality` 页面由 `src/pages/QualityPage.tsx` 装配。
+所有工具均在质量页由 `src/pages/QualityPage.tsx` 装配；原有路径 `/p/:projectId/quality` 与编码 ID 路径 `/pf/:encodedProjectId/quality` 共用此页。
 
 ```mermaid
 flowchart LR
@@ -61,6 +61,8 @@ flowchart LR
 | Decontaminate → Delete | 删除命中样本 | 是 | `withUndo` |
 
 Quality scan 分块写入 `qualityScore` 与 `qualityIssues`，不写回整个旧行，避免扫描期间覆盖用户编辑；这两个派生字段的写入也不增加样本 `updatedAt`。Clean、Flag 和删除是用户数据变更，会更新相应持久数据。
+
+Scan 和 Clean Apply 在读取样本前取得本机项目版本标记，每批写回时在同一短事务中核对。另一标签页成功覆盖原生项目文件后，旧计算结果不会写进恢复后的样本；应重新运行操作。普通编辑不轮换此标记；预览、去重和污染检测只计算，不占用写入权限。Analytics 的 token 回填与 AI 批任务也使用同样的检查。
 
 Dedup 和 Decontaminate 的扫描结果只保留在各自组件的 React 状态中；离开页面或重新运行扫描后，不保证仍可用。
 
@@ -242,8 +244,9 @@ Quality scan
 | 职责 | 文件 |
 |---|---|
 | 页面组装 | `src/pages/QualityPage.tsx` |
-| Scan UI、批量写回与汇总展示 | `src/components/quality/ScanSection.tsx` |
-| Clean UI、preview 与 apply | `src/components/quality/CleanSection.tsx` |
+| Scan UI 与汇总展示 | `src/components/quality/ScanSection.tsx` |
+| Clean UI 与 Preview | `src/components/quality/CleanSection.tsx` |
+| Scan、Clean Apply、token 分块写回 / 跨标签页覆盖检查 | `src/lib/projectMaintenance.ts` / `src/lib/projectWrites.ts` |
 | Dedup UI、候选删除 | `src/components/quality/DedupSection.tsx` |
 | Decontaminate UI、flag / delete | `src/components/quality/DecontaminateSection.tsx` |
 | Worker API 契约及调用包装 | `src/lib/workerClient.ts` |

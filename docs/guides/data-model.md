@@ -199,6 +199,18 @@ pretrain 选择"单条 assistant 消息"而非独立 `text` 字段，是为了�
 - 网格编辑器（`components/inspector/MessageCard.tsx`）：每行消息一个角色下拉框，选项即 `ALL_ROLES`（五种角色），并有按角色着色的 chip。pretrain 样本不使用消息卡片，由 `PretrainEditor.tsx` 以单个文本框编辑，每次编辑都把 `messages` 重写为一条纯 assistant 消息以维持不变量。
 - 分析页（`pages/AnalyticsPage.tsx`）：`ROLE_ORDER` 决定角色统计的展示顺序；pretrain 样本不计入角色与轮次统计。
 
+### 5.5 原生项目文件（`src/engine/projectFile.ts`）
+
+`.dfproject` 用 UTF-8 JSON 保存一个 `Project` 和它的全部 `Example`，格式标识为 `dataforge-project`，版本为 `1`。Worker 直接编解码规范模型：角色、推理、工具调用 ID、偏好分支，以及标签、审核状态、质检结果和 token 数都按保存时的值往返。§5.1 和 §5.3 的训练格式转换可能降级角色、拍平消息或省略标注；项目文件不经过这些转换，也不重跑质检。
+
+校验只检查字段结构、样本归属与 ID 唯一性。空项目、空正文、未补完的偏好对和带质检问题的样本都可以保存。可选字段未设置时不写入 JSON。项目、样本、消息、工具和质检记录只接受 V1 声明的字段；例如旧备份里的 `project.settings` 会让整份文件校验失败，错误指向该字段。
+
+`meta` 和工具 `parameters` 保留任意 JSON 键。保存时，主线程先检查这两个字段，避免结构化克隆丢弃符号键，或让函数值只报克隆错误而没有字段位置。Worker 校验完整结构并编解码 JSON；只有快照无法发送给 Worker 时，主线程才检查其余字段以定位错误。新增或修改 `types.ts` 中的规范字段时，同步检查 V1 编解码和 `src/engine/projectFile.test.ts` 的往返用例。
+
+覆盖确认另有本机变更标记，不是 `Project` / `Example` 字段。`src/lib/projectChanges.ts` 在同一次 IndexedDB 事务中为写入的项目（含样本的归属项目）更新标记；删除样本由条数变化识别。即使 undo 恢复了旧时间戳，覆盖事务也能识别失效的确认。标记使用 `settings` 的独立复合键，不进入 `.dfproject` 或 V2 全量备份。旧项目没有标记也可直接打开，无需迁移或为比对加载正文。
+
+用于识别旧批任务结果的标记独立于上述变更标记，只在成功覆盖时轮换。AI、清洗、质量扫描与 token 回填在结果写入的事务内核对它：覆盖之前已经写入的结果随覆盖一并移除，覆盖之后返回的旧结果会被丢弃。网络或 Worker 等待不占用数据库事务，普通编辑不会使整个任务失效。
+
 ---
 
 ## 6. 维护约定：改动一处要同步的清单

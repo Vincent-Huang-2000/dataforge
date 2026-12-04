@@ -9,7 +9,7 @@ import { Eraser, Eye } from 'lucide-react';
 
 import { db } from '@/lib/db';
 import { cleanExamples } from '@/lib/workerClient';
-import { withUndo } from '@/lib/undo';
+import { applyProjectCleaning } from '@/lib/projectMaintenance';
 import { fmtNum } from '@/lib/utils';
 import { DEFAULT_CLEANING, type CleaningOptions } from '@/engine/types';
 
@@ -17,7 +17,6 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox, Progress, Spinner } from '@/components/ui/Controls';
 
 const PREVIEW_LIMIT = 100;
-const APPLY_CHUNK = 1000;
 
 const CLEANING_FIELDS: { key: keyof CleaningOptions; label: string; hint: string }[] = [
   {
@@ -106,28 +105,12 @@ export function CleanSection({ projectId, style }: { projectId: string; style?: 
     setProgress(0);
     const toastId = toast.loading('Cleaning dataset…');
     try {
-      const all = await db.examples.where('projectId').equals(projectId).toArray();
-      if (all.length === 0) {
+      const changedTotal = await applyProjectCleaning(projectId, opts, setProgress);
+      if (changedTotal === null) {
         toast.error('No examples to clean.', { id: toastId });
         return;
       }
-      const allIds = all.map((e) => e.id);
-      let changedTotal = 0;
-      await withUndo('Clean dataset', allIds, async () => {
-        const now = Date.now();
-        for (let i = 0; i < all.length; i += APPLY_CHUNK) {
-          const slice = all.slice(i, i + APPLY_CHUNK);
-          const results = await cleanExamples(slice, opts);
-          const dirty = results
-            .filter((r) => r.changed.length > 0)
-            .map((r) => ({ ...r.example, updatedAt: now }));
-          if (dirty.length > 0) await db.examples.bulkPut(dirty);
-          changedTotal += dirty.length;
-          setProgress(Math.min(1, (i + slice.length) / all.length));
-        }
-      });
       if (changedTotal > 0) {
-        await db.projects.update(projectId, { updatedAt: Date.now() });
         toast.success(
           `Cleaned ${fmtNum(changedTotal)} ${changedTotal === 1 ? 'example' : 'examples'}`,
           { id: toastId, description: 'Press Ctrl+Z to undo.' },

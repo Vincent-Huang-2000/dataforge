@@ -1,15 +1,17 @@
 /**
  * Project tile on the home launcher. The whole card links to the project's
- * data grid; the kebab menu carries Rename and the irreversible Delete.
+ * data grid; the kebab menu offers rename, project download and delete.
  */
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { Cpu, EllipsisVertical, Pencil, Trash2, TriangleAlert } from 'lucide-react';
+import { Cpu, Download, EllipsisVertical, Pencil, Trash2, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Project } from '@/engine/types';
 import { getModel } from '@/engine/registry';
 import { deleteProjectCascade } from '@/lib/db';
 import { updateProject } from '@/lib/mutations';
+import { downloadProjectFile, useIsSavingProjectFile } from '@/lib/projectFiles';
+import { projectPath } from '@/lib/projectRoute';
 import { fmtNum, fmtRelativeTime } from '@/lib/utils';
 import { TypeBadge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
@@ -26,13 +28,16 @@ import { Input, Label } from '@/components/ui/Input';
 export function ProjectCard({
   project,
   exampleCount,
+  actionsDisabled,
 }: {
   project: Project;
   exampleCount: number | undefined;
+  actionsDisabled: boolean;
 }) {
   const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null);
   const [renameValue, setRenameValue] = useState(project.name);
   const [busy, setBusy] = useState(false);
+  const isSaving = useIsSavingProjectFile(project.id);
 
   const modelName = project.targetModelId
     ? (getModel(project.targetModelId)?.name ?? 'No target model')
@@ -73,7 +78,7 @@ export function ProjectCard({
       <article className="panel group hover:border-hairline-strong relative flex h-full flex-col gap-2 p-3 transition-colors duration-150">
         <div className="flex items-start justify-between gap-2">
           <Link
-            to={`/p/${project.id}/data`}
+            to={projectPath(project.id, 'data')}
             className="focus-visible:after:outline-accent min-w-0 flex-1 outline-none after:absolute after:inset-0 after:rounded-(--radius-panel) after:content-[''] focus-visible:after:outline"
           >
             <h3 className="text-ink group-hover:text-accent truncate text-sm font-semibold transition-colors duration-100">
@@ -81,7 +86,7 @@ export function ProjectCard({
             </h3>
           </Link>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+            <DropdownMenuTrigger asChild disabled={actionsDisabled}>
               <Button
                 size="icon"
                 variant="ghost"
@@ -93,6 +98,7 @@ export function ProjectCard({
             </DropdownMenuTrigger>
             <DropdownMenuContent>
               <DropdownMenuItem
+                disabled={actionsDisabled}
                 onSelect={() => {
                   setRenameValue(project.name);
                   setDialog('rename');
@@ -100,7 +106,18 @@ export function ProjectCard({
               >
                 <Pencil /> Rename
               </DropdownMenuItem>
-              <DropdownMenuItem destructive onSelect={() => setDialog('delete')}>
+              <DropdownMenuItem
+                disabled={isSaving}
+                onSelect={() => void downloadProjectFile(project.id)}
+              >
+                {isSaving ? <Spinner /> : <Download />}
+                {isSaving ? 'Saving project file…' : 'Save project file'}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                destructive
+                disabled={actionsDisabled}
+                onSelect={() => setDialog('delete')}
+              >
                 <Trash2 /> Delete
               </DropdownMenuItem>
             </DropdownMenuContent>

@@ -9,7 +9,6 @@ import { parseGeneratedPairs } from './generate';
 import {
   cachedChat,
   pairToMessages,
-  resolveDb,
   runBatch,
   type BatchHandle,
   type ChatFn,
@@ -66,7 +65,6 @@ export function generateFromDocument(opts: GenerateFromDocumentOptions): BatchHa
     throw new Error('the document contains no text to generate from');
   }
 
-  const database = resolveDb(opts.dbOverride);
   const items: ChunkItem[] = chunks.map((chunk, index) => ({ chunk, index }));
   const createdIds: string[] = [];
   const params: Record<string, unknown> = {
@@ -85,7 +83,7 @@ export function generateFromDocument(opts: GenerateFromDocumentOptions): BatchHa
     items,
     params,
     dbOverride: opts.dbOverride,
-    worker: async (item, signal) => {
+    worker: async (item, signal, database) => {
       const pair = buildDocQaPrompt({ chunk: item.chunk, count: perChunk, style: opts.style });
       const result = await cachedChat(
         opts.provider,
