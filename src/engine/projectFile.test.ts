@@ -132,6 +132,25 @@ describe('native project files', () => {
     expect(json.examples[0]).not.toHaveProperty('chosen');
   });
 
+  const legacyProject = { ...p('A'), settings: { theme: 'dark' } };
+  const legacyReply = { role: 'assistant' as const, content: 'yes', settings: {} };
+  it.each([
+    ['project.settings', f(legacyProject, [])],
+    [
+      'examples[0].chosen[0].settings',
+      f(p('A'), [e('a', 'A', { type: 'preference', chosen: [legacyReply] })]),
+    ],
+  ] as const)('rejects undeclared record field %s on save and open', (path, archive) => {
+    expect(() => encodeProjectFile(archive, 30)).toThrow(path);
+    expect(() => decodeProjectFile(bytes(archive))).toThrow(path);
+  });
+
+  it('reports non-enumerable tools that JSON would silently omit', () => {
+    const row = e('a', 'A', { tools: [{ name: 'lookup', parameters: { type: 'object' } }] });
+    Object.defineProperty(row, 'tools', { enumerable: false });
+    expect(() => encodeProjectFile(f(p('A'), [row]), 30)).toThrow('examples[0].tools');
+  });
+
   it('preserves incomplete branches and tool calls that still need quality repairs', () => {
     const rows = [
       e('pair', 'A', { type: 'preference', messages: [], rejected: [] }),

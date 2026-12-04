@@ -7,9 +7,9 @@
  * (file import, quality analysis, cleaning, duplicate detection, benchmark
  * decontamination, token counting).
  *
- * All heavy lifting — parsing, detection, conversion, analysis, dedup —
- * happens inside the worker; this module only marshals data across the
- * postMessage boundary (transferring ArrayBuffers instead of copying them).
+ * Parsing, conversion, analysis and file encoding run in the worker. The
+ * client checks opaque project metadata before postMessage can change it,
+ * and transfers binary payloads rather than copying them.
  */
 
 import { transfer, wrap } from 'comlink';
@@ -26,6 +26,7 @@ import type {
   SplitName,
 } from '@/engine/types';
 import type { ParsedFile, ParseFileInput } from '@/engine/importers';
+import { validateProjectFileMetadata, validateProjectSnapshot } from '@/engine/projectFile';
 import type { ProjectFileV1, ProjectSnapshot } from '@/engine/projectFile';
 import type {
   BenchmarkSample,
@@ -166,7 +167,18 @@ export async function writeProjectFile(
   snapshot: ProjectSnapshot,
   exportedAt: number,
 ): Promise<ArrayBuffer> {
-  return getEngineWorker().encodeProjectFile(snapshot, exportedAt);
+  const contents = { project: snapshot.project, examples: snapshot.examples };
+  validateProjectFileMetadata(contents.examples);
+  try {
+    return await getEngineWorker().encodeProjectFile(contents, exportedAt);
+  } catch (err) {
+    // A field outside the opaque records may itself be uncloneable. Only walk the
+    // full model here if postMessage failed before the worker could name that field.
+    if (err instanceof Error && err.name === 'DataCloneError') {
+      validateProjectSnapshot(contents, exportedAt);
+    }
+    throw err;
+  }
 }
 
 /** Pipeline phase reported by {@link importFileToProject}. */

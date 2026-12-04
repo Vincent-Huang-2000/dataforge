@@ -42,12 +42,27 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return !('isRawJSON' in JSON && typeof JSON.isRawJSON === 'function' && JSON.isRawJSON(value));
 }
 
+function readDataProperty(parent: object, key: string, path: string): unknown {
+  const property = Object.getOwnPropertyDescriptor(parent, key);
+  if (!property) return undefined;
+  if (!property.enumerable || !('value' in property)) {
+    invalid(path, 'expected an enumerable data property');
+  }
+  return property.value;
+}
+
 /** Validate in place so large archives don't need a second tree of rows/messages. */
 function objectOf<T extends object>(fields: { [K in keyof T]-?: Reader<T[K]> }): Reader<T> {
   const entries = Object.entries<Reader<unknown>>(fields);
   return (value, path) => {
     if (!isPlainRecord(value)) invalid(path, 'expected an object');
-    for (const [key, read] of entries) read(value[key], `${path}.${key}`);
+    for (const key of Reflect.ownKeys(value)) {
+      if (!Object.hasOwn(fields, key)) invalid(`${path}.${String(key)}`, 'unexpected V1 field');
+    }
+    for (const [key, read] of entries) {
+      const fieldPath = `${path}.${key}`;
+      read(readDataProperty(value, key, fieldPath), fieldPath);
+    }
     return value as T;
   };
 }
@@ -106,11 +121,7 @@ function checkJsonProperty(
   path: string,
   ancestors: Set<object>,
 ): void {
-  const property = Object.getOwnPropertyDescriptor(parent, key);
-  if (!property?.enumerable || !('value' in property)) {
-    invalid(path, 'expected a JSON data property');
-  }
-  checkJsonValue(property.value, path, ancestors);
+  checkJsonValue(readDataProperty(parent, key, path), path, ancestors);
 }
 
 /** JSON.stringify alone drops undefined, invokes toJSON, turns NaN/holes into null, etc. */
@@ -148,6 +159,27 @@ const readJsonRecord: Reader<Record<string, unknown>> = (value, path) => {
   checkJsonValue(value, path, new Set());
   return value;
 };
+
+/** Check opaque fields before postMessage can drop keys, invoke getters, or fail without a path. */
+export function validateProjectFileMetadata(examples: readonly Example[]): void {
+  if (!Array.isArray(examples)) invalid('examples', 'expected an array');
+  const ancestors = new Set<object>();
+  for (let i = 0; i < examples.length; i++) {
+    const path = `examples[${i}]`;
+    const example = readDataProperty(examples, String(i), path);
+    if (!isPlainRecord(example)) invalid(path, 'expected an object');
+    checkJsonProperty(example, 'meta', `${path}.meta`, ancestors);
+    const tools = readDataProperty(example, 'tools', `${path}.tools`);
+    if (tools === undefined) continue;
+    if (!Array.isArray(tools)) invalid(`${path}.tools`, 'expected an array');
+    for (let j = 0; j < tools.length; j++) {
+      const toolPath = `${path}.tools[${j}]`;
+      const tool = readDataProperty(tools, String(j), toolPath);
+      if (!isPlainRecord(tool)) invalid(toolPath, 'expected an object');
+      checkJsonProperty(tool, 'parameters', `${toolPath}.parameters`, ancestors);
+    }
+  }
+}
 
 const readDatasetType = oneOf(DATASET_TYPES);
 const readProject = objectOf<Project>({
@@ -257,14 +289,21 @@ function validateFile(value: unknown): ProjectFileV1 {
   return { format: FORMAT, version, exportedAt, project, examples };
 }
 
-export function encodeProjectFile(snapshot: ProjectSnapshot, exportedAt: number): ArrayBuffer {
-  const file = validateFile({
+export function validateProjectSnapshot(
+  snapshot: ProjectSnapshot,
+  exportedAt: number,
+): ProjectFileV1 {
+  return validateFile({
     format: FORMAT,
     version: 1,
     exportedAt,
     project: snapshot.project,
     examples: snapshot.examples,
   });
+}
+
+export function encodeProjectFile(snapshot: ProjectSnapshot, exportedAt: number): ArrayBuffer {
+  const file = validateProjectSnapshot(snapshot, exportedAt);
   return new TextEncoder().encode(JSON.stringify(file)).buffer;
 }
 
