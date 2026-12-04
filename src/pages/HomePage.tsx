@@ -3,25 +3,26 @@
  * project grid, and entry points for new/opened/demo projects. Selecting or
  * dropping a file opens a saved project or starts one from a dataset.
  */
-import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Anvil, FlaskConical, FolderOpen, Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import {
-  isProjectFileName,
-  PROJECT_FILE_EXTENSION,
-  type ProjectFileV1,
-} from '@/engine/projectFile';
+import { isProjectFileName, PROJECT_FILE_EXTENSION } from '@/engine/projectFile';
 import { DEFAULT_MODEL_ID } from '@/engine/registry';
 import { bulkAddExamples } from '@/lib/db';
 import { buildDemoExamples } from '@/lib/demoData';
+import {
+  importAfterRead,
+  newProjectAction,
+  type HomeAction,
+  type NativeFileAction,
+} from '@/lib/homeLauncher';
 import { useProjectCounts, useProjects } from '@/lib/hooks';
 import {
   createProject,
   importProjectFile,
   summarizeSnapshot,
   type ProjectFileChoice,
-  type ProjectFileSummary,
 } from '@/lib/mutations';
 import { projectPath } from '@/lib/projectRoute';
 import { cn, fmtNum, isQuotaError } from '@/lib/utils';
@@ -37,59 +38,58 @@ import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Controls';
 import { EmptyState } from '@/components/ui/EmptyState';
 
-type NativeFileState =
-  | { kind: 'opening'; file: File }
-  | {
-      kind: 'conflict';
-      file: ProjectFileV1;
-      local: ProjectFileSummary;
-      incoming: ProjectFileSummary;
-      busy: boolean;
-    };
-
-type HomeFileState = NativeFileState | { kind: 'dataset'; file: File } | null;
+// Project cards own their rename/delete dialogs; the command palette closes before navigating.
+function hasOpenDialog() {
+  return document.querySelector('[role="dialog"][data-state="open"]') !== null;
+}
 
 export function HomePage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const projects = useProjects();
   const counts = useProjectCounts();
-  const [newOpen, setNewOpen] = useState(false);
-  const [creatingDemo, setCreatingDemo] = useState(false);
-  const [fileState, setFileState] = useState<HomeFileState>(null);
-  const activeFile = useRef<HomeFileState>(null);
+  const [action, setAction] = useState<HomeAction>(null);
+  const activeAction = useRef<HomeAction>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const openFileButtonRef = useRef<HTMLButtonElement>(null);
   const dragDepth = useRef(0);
   const [dragOver, setDragOver] = useState(false);
 
-  // Claim each file action synchronously, before the buttons and drop target re-render.
-  function showFileState(next: HomeFileState) {
-    activeFile.current = next;
-    setFileState(next);
-  }
+  // Claim the launcher synchronously, before the buttons and drop target re-render.
+  const showAction = useCallback((next: HomeAction) => {
+    activeAction.current = next;
+    setAction(next);
+  }, []);
 
   useLayoutEffect(() => {
     return () => {
       // A late read must not start a restore; a committed restore must not redirect a new page.
-      activeFile.current = null;
+      activeAction.current = null;
     };
   }, []);
 
-  // Deep link: /#/?new=1 opens the create dialog (used by the shell + docs).
+  const requestNewProject = useCallback(() => {
+    const current = activeAction.current;
+    const next = newProjectAction(current, hasOpenDialog());
+    if (current !== next) showAction(next);
+  }, [showAction]);
+
+  // A palette command can change the query without unmounting Home.
   useEffect(() => {
     if (searchParams.get('new') === '1') {
-      setNewOpen(true);
+      requestNewProject();
       const next = new URLSearchParams(searchParams);
       next.delete('new');
       setSearchParams(next, { replace: true });
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, requestNewProject]);
 
   const totalExamples = counts ? Object.values(counts).reduce((sum, n) => sum + n, 0) : undefined;
 
   const loadDemo = async () => {
-    if (creatingDemo || activeFile.current) return;
-    setCreatingDemo(true);
+    if (activeAction.current) return;
+    const operation = { kind: 'demo' } as const;
+    showAction(operation);
     try {
       const project = await createProject({
         name: 'Demo: DataForge tour',
@@ -99,38 +99,45 @@ export function HomePage() {
         targetModelId: DEFAULT_MODEL_ID,
       });
       await bulkAddExamples(buildDemoExamples(project.id));
+      if (activeAction.current !== operation) return;
       toast.success('Demo project ready');
       navigate(projectPath(project.id, 'data'));
     } catch (err) {
+      if (activeAction.current !== operation) return;
       toast.error(err instanceof Error ? err.message : 'Failed to create the demo project');
-      setCreatingDemo(false);
+      showAction(null);
     }
   };
 
-  const dropEnabled = !newOpen && fileState === null && !creatingDemo;
+  const dropEnabled = action === null;
+  const creatingDemo = action?.kind === 'demo';
   const isFileDrag = (e: DragEvent) => e.dataTransfer.types.includes('Files');
   // Events from a project card's modal or menu bubble through Home from a Radix portal.
   const canDropHere = (e: DragEvent) => dropEnabled && e.currentTarget.contains(e.target as Node);
-  const isOpening = fileState?.kind === 'opening';
-  const conflict = fileState?.kind === 'conflict' ? fileState : null;
+  const isOpening = action?.kind === 'reading' || action?.kind === 'importing';
+  const conflict = action?.kind === 'conflict' ? action : null;
 
   async function restoreProject(
-    state: NativeFileState,
+    state: NativeFileAction,
     choice: ProjectFileChoice = { kind: 'open' },
   ) {
-    const operation = state.kind === 'conflict' ? { ...state, busy: true } : state;
-    showFileState(operation);
+    let operation: HomeAction = state.kind === 'conflict' ? { ...state, busy: true } : state;
+    showAction(operation);
     try {
-      const file = state.kind === 'opening' ? await readProjectFile(state.file) : state.file;
-      if (activeFile.current !== operation) return;
+      const file = state.kind === 'reading' ? await readProjectFile(state.file) : state.file;
+      if (state.kind === 'reading') {
+        operation = importAfterRead(activeAction.current, state);
+        if (!operation) return;
+        showAction(operation);
+      }
       const result = await importProjectFile(file, choice);
-      if (activeFile.current !== operation) return;
+      if (activeAction.current !== operation) return;
       if (result.kind === 'opened') {
         navigate(projectPath(result.projectId, 'data'));
         toast.success('Project file opened');
         return;
       }
-      showFileState({
+      showAction({
         kind: 'conflict',
         file,
         local: result.local,
@@ -141,8 +148,8 @@ export function HomePage() {
         toast.info('The local project changed. Review the updated details and choose again.');
       }
     } catch (err) {
-      if (activeFile.current !== operation) return;
-      showFileState(state.kind === 'conflict' ? state : null);
+      if (activeAction.current !== operation) return;
+      showAction(state.kind === 'conflict' ? state : null);
       toast.error(
         isQuotaError(err)
           ? 'Not enough browser storage. Free space in Settings, then retry.'
@@ -154,20 +161,20 @@ export function HomePage() {
   }
 
   const openFiles = (list: FileList | null) => {
-    if (!dropEnabled || activeFile.current || !list?.length) return;
+    if (!dropEnabled || activeAction.current || !list?.length) return;
     const file = list[0];
     if (list.length > 1) toast.info(`One file at a time. Opening "${file.name}".`);
     if (isProjectFileName(file.name)) {
-      void restoreProject({ kind: 'opening', file });
+      void restoreProject({ kind: 'reading', file });
     } else {
-      showFileState({ kind: 'dataset', file });
+      showAction({ kind: 'dataset', file });
     }
   };
 
   function resolveConflict(kind: 'cancel' | 'copy' | 'replace') {
-    if (!conflict || conflict.busy || activeFile.current !== conflict) return;
+    if (!conflict || conflict.busy || activeAction.current !== conflict) return;
     if (kind === 'cancel') {
-      showFileState(null);
+      showAction(null);
       return;
     }
     void restoreProject(conflict, kind === 'replace' ? { kind, local: conflict.local } : { kind });
@@ -175,10 +182,11 @@ export function HomePage() {
 
   const actionButtons = (
     <>
-      <Button variant="solid" onClick={() => setNewOpen(true)} disabled={!dropEnabled}>
+      <Button variant="solid" onClick={requestNewProject} disabled={!dropEnabled}>
         <Plus /> New project
       </Button>
       <Button
+        ref={openFileButtonRef}
         variant="outline"
         onClick={() => fileInputRef.current?.click()}
         disabled={!dropEnabled}
@@ -307,10 +315,18 @@ export function HomePage() {
         </p>
       </div>
 
-      <NewProjectDialog open={newOpen} onOpenChange={setNewOpen} />
+      <NewProjectDialog
+        open={action?.kind === 'new'}
+        onOpenChange={(open) => {
+          if (open) requestNewProject();
+          else if (activeAction.current?.kind === 'new') showAction(null);
+        }}
+      />
       <OpenFileDialog
-        file={fileState?.kind === 'dataset' ? fileState.file : null}
-        onClose={() => showFileState(null)}
+        file={action?.kind === 'dataset' ? action.file : null}
+        onClose={() => {
+          if (activeAction.current?.kind === 'dataset') showAction(null);
+        }}
       />
       {conflict && (
         <ProjectFileConflictDialog
@@ -319,6 +335,11 @@ export function HomePage() {
           busy={conflict.busy}
           onCancel={() => resolveConflict('cancel')}
           onChoose={resolveConflict}
+          onReturnFocus={() => {
+            if (activeAction.current === null && !hasOpenDialog()) {
+              openFileButtonRef.current?.focus();
+            }
+          }}
         />
       )}
     </div>
