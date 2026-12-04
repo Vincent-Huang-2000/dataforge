@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeProjectFile } from '@/engine/projectFile';
 import { createExample } from '@/engine/types';
 import type { Example, ImportResult, Project } from '@/engine/types';
-import { mergeParseErrors, terminateEngineWorker, writeProjectFile } from '@/lib/workerClient';
+import {
+  importFileToProject,
+  mergeParseErrors,
+  terminateEngineWorker,
+  writeProjectFile,
+} from '@/lib/workerClient';
 import { engineWorkerApi } from '@/workers/engine.worker';
 
 /** Minimal ImportResult fixture. */
@@ -44,6 +49,14 @@ describe('mergeParseErrors', () => {
     expect(merged.schema).toBe(result.schema);
     expect(merged.examples).toBe(result.examples);
     expect(merged.skipped).toBe(0);
+  });
+});
+
+describe('importFileToProject', () => {
+  it('directs project files to Home before row conversion', async () => {
+    await expect(importFileToProject(new File([], '客服.DFPROJECT'), 'A')).rejects.toThrow(
+      'Open project files from Home → Open file.',
+    );
   });
 });
 

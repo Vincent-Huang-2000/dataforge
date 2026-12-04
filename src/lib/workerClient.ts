@@ -26,7 +26,11 @@ import type {
   SplitName,
 } from '@/engine/types';
 import type { ParsedFile, ParseFileInput } from '@/engine/importers';
-import { validateProjectFileMetadata, validateProjectSnapshot } from '@/engine/projectFile';
+import {
+  isProjectFileName,
+  validateProjectFileMetadata,
+  validateProjectSnapshot,
+} from '@/engine/projectFile';
 import type { ProjectFileV1, ProjectSnapshot } from '@/engine/projectFile';
 import type {
   BenchmarkSample,
@@ -219,6 +223,9 @@ export async function importFileToProject(
   projectId: string,
   onPhase?: (phase: ImportPhase) => void,
 ): Promise<ImportFileOutcome> {
+  if (isProjectFileName(file.name)) {
+    throw new Error('Open project files from Home → Open file.');
+  }
   const api = getEngineWorker();
 
   onPhase?.('parsing');

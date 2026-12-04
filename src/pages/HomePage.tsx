@@ -1,27 +1,52 @@
 /**
  * Home — the project launcher. Hero wordmark, storage-persistence banner,
- * project grid, and entry points for new/opened/demo projects. A dataset file
- * dropped anywhere on the page goes through the same Open file dialog.
+ * project grid, and entry points for new/opened/demo projects. Selecting or
+ * dropping a file opens a saved project or starts one from a dataset.
  */
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Anvil, FlaskConical, FolderOpen, Plus } from 'lucide-react';
 import { toast } from 'sonner';
+import {
+  isProjectFileName,
+  PROJECT_FILE_EXTENSION,
+  type ProjectFileV1,
+} from '@/engine/projectFile';
 import { DEFAULT_MODEL_ID } from '@/engine/registry';
 import { bulkAddExamples } from '@/lib/db';
 import { buildDemoExamples } from '@/lib/demoData';
 import { useProjectCounts, useProjects } from '@/lib/hooks';
-import { createProject } from '@/lib/mutations';
-import { cn, fmtNum } from '@/lib/utils';
+import {
+  createProject,
+  importProjectFile,
+  summarizeSnapshot,
+  type ProjectFileChoice,
+  type ProjectFileSummary,
+} from '@/lib/mutations';
+import { cn, fmtNum, isQuotaError } from '@/lib/utils';
+import { readProjectFile } from '@/lib/workerClient';
 import { SiteHeader } from '@/components/layout/SiteHeader';
 import { ACCEPT_EXTENSIONS } from '@/components/import/fileTypes';
 import { NewProjectDialog } from '@/components/home/NewProjectDialog';
 import { OpenFileDialog } from '@/components/home/OpenFileDialog';
 import { ProjectCard } from '@/components/home/ProjectCard';
+import { ProjectFileConflictDialog } from '@/components/home/ProjectFileConflictDialog';
 import { StorageBanner } from '@/components/home/StorageBanner';
 import { Button } from '@/components/ui/Button';
 import { Spinner } from '@/components/ui/Controls';
 import { EmptyState } from '@/components/ui/EmptyState';
+
+type NativeFileState =
+  | { kind: 'opening'; file: File }
+  | {
+      kind: 'conflict';
+      file: ProjectFileV1;
+      local: ProjectFileSummary;
+      incoming: ProjectFileSummary;
+      busy: boolean;
+    };
+
+type HomeFileState = NativeFileState | { kind: 'dataset'; file: File } | null;
 
 export function HomePage() {
   const navigate = useNavigate();
@@ -30,10 +55,24 @@ export function HomePage() {
   const counts = useProjectCounts();
   const [newOpen, setNewOpen] = useState(false);
   const [creatingDemo, setCreatingDemo] = useState(false);
-  const [openFile, setOpenFile] = useState<File | null>(null);
+  const [fileState, setFileState] = useState<HomeFileState>(null);
+  const activeFile = useRef<HomeFileState>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragDepth = useRef(0);
   const [dragOver, setDragOver] = useState(false);
+
+  // Claim each file action synchronously, before the buttons and drop target re-render.
+  function showFileState(next: HomeFileState) {
+    activeFile.current = next;
+    setFileState(next);
+  }
+
+  useLayoutEffect(() => {
+    return () => {
+      // A late read must not start a restore; a committed restore must not redirect a new page.
+      activeFile.current = null;
+    };
+  }, []);
 
   // Deep link: /#/?new=1 opens the create dialog (used by the shell + docs).
   useEffect(() => {
@@ -48,7 +87,7 @@ export function HomePage() {
   const totalExamples = counts ? Object.values(counts).reduce((sum, n) => sum + n, 0) : undefined;
 
   const loadDemo = async () => {
-    if (creatingDemo) return;
+    if (creatingDemo || activeFile.current) return;
     setCreatingDemo(true);
     try {
       const project = await createProject({
@@ -67,31 +106,86 @@ export function HomePage() {
     }
   };
 
-  // Drops are ignored (but still swallowed, so the browser never navigates to
-  // the file) while another dialog or the demo build is in flight.
-  const dropEnabled = !newOpen && openFile === null && !creatingDemo;
+  const dropEnabled = !newOpen && fileState === null && !creatingDemo;
   const isFileDrag = (e: DragEvent) => e.dataTransfer.types.includes('Files');
+  // Events from a project card's modal or menu bubble through Home from a Radix portal.
+  const canDropHere = (e: DragEvent) => dropEnabled && e.currentTarget.contains(e.target as Node);
+  const isOpening = fileState?.kind === 'opening';
+  const conflict = fileState?.kind === 'conflict' ? fileState : null;
+
+  async function restoreProject(
+    state: NativeFileState,
+    choice: ProjectFileChoice = { kind: 'open' },
+  ) {
+    const operation = state.kind === 'conflict' ? { ...state, busy: true } : state;
+    showFileState(operation);
+    try {
+      const file = state.kind === 'opening' ? await readProjectFile(state.file) : state.file;
+      if (activeFile.current !== operation) return;
+      const result = await importProjectFile(file, choice);
+      if (activeFile.current !== operation) return;
+      if (result.kind === 'opened') {
+        navigate(`/p/${encodeURIComponent(result.projectId)}/data`);
+        toast.success('Project file opened');
+        return;
+      }
+      showFileState({
+        kind: 'conflict',
+        file,
+        local: result.local,
+        incoming: state.kind === 'conflict' ? state.incoming : summarizeSnapshot(file),
+        busy: false,
+      });
+      if (state.kind === 'conflict') {
+        toast.info('The local project changed. Review the updated details and choose again.');
+      }
+    } catch (err) {
+      if (activeFile.current !== operation) return;
+      showFileState(state.kind === 'conflict' ? state : null);
+      toast.error(
+        isQuotaError(err)
+          ? 'Not enough browser storage. Free space in Settings, then retry.'
+          : err instanceof Error
+            ? err.message
+            : 'Failed to open the project file',
+      );
+    }
+  }
 
   const openFiles = (list: FileList | null) => {
-    const files = Array.from(list ?? []);
-    if (files.length === 0) return;
-    if (files.length > 1) toast.info(`One file at a time. Opening "${files[0].name}".`);
-    setOpenFile(files[0]);
+    if (!dropEnabled || activeFile.current || !list?.length) return;
+    const file = list[0];
+    if (list.length > 1) toast.info(`One file at a time. Opening "${file.name}".`);
+    if (isProjectFileName(file.name)) {
+      void restoreProject({ kind: 'opening', file });
+    } else {
+      showFileState({ kind: 'dataset', file });
+    }
   };
+
+  function resolveConflict(kind: 'cancel' | 'copy' | 'replace') {
+    if (!conflict || conflict.busy || activeFile.current !== conflict) return;
+    if (kind === 'cancel') {
+      showFileState(null);
+      return;
+    }
+    void restoreProject(conflict, kind === 'replace' ? { kind, local: conflict.local } : { kind });
+  }
 
   const actionButtons = (
     <>
-      <Button variant="solid" onClick={() => setNewOpen(true)} disabled={creatingDemo}>
+      <Button variant="solid" onClick={() => setNewOpen(true)} disabled={!dropEnabled}>
         <Plus /> New project
       </Button>
       <Button
         variant="outline"
         onClick={() => fileInputRef.current?.click()}
-        disabled={creatingDemo}
+        disabled={!dropEnabled}
       >
-        <FolderOpen /> Open file
+        {isOpening ? <Spinner /> : <FolderOpen />}
+        {isOpening ? 'Opening project file…' : 'Open file'}
       </Button>
-      <Button variant="outline" onClick={loadDemo} disabled={creatingDemo}>
+      <Button variant="outline" onClick={loadDemo} disabled={!dropEnabled}>
         {creatingDemo ? <Spinner /> : <FlaskConical />} Load demo project
       </Button>
     </>
@@ -101,7 +195,7 @@ export function HomePage() {
     <div
       className="min-h-screen"
       onDragEnter={(e) => {
-        if (!dropEnabled || !isFileDrag(e)) return;
+        if (!isFileDrag(e) || !canDropHere(e)) return;
         dragDepth.current += 1;
         setDragOver(true);
       }}
@@ -113,14 +207,14 @@ export function HomePage() {
       onDragOver={(e) => {
         if (!isFileDrag(e)) return;
         e.preventDefault();
-        e.dataTransfer.dropEffect = dropEnabled ? 'copy' : 'none';
+        e.dataTransfer.dropEffect = canDropHere(e) ? 'copy' : 'none';
       }}
       onDrop={(e) => {
         if (!isFileDrag(e)) return;
         e.preventDefault();
         dragDepth.current = 0;
         setDragOver(false);
-        if (dropEnabled) openFiles(e.dataTransfer.files);
+        if (canDropHere(e)) openFiles(e.dataTransfer.files);
       }}
     >
       <SiteHeader />
@@ -153,7 +247,7 @@ export function HomePage() {
           <EmptyState
             icon={Anvil}
             title="Forge your first dataset"
-            description="Create a project, open a dataset file or load the demo to start building instruction, preference and RL training data, entirely in your browser."
+            description={`Open a saved project file (${PROJECT_FILE_EXTENSION}) to resume editing. To start a dataset, create a project, open a dataset file or load the demo.`}
             className="animate-rise"
             action={
               <div className="flex flex-wrap items-center justify-center gap-2">
@@ -165,8 +259,12 @@ export function HomePage() {
           <section className="animate-rise space-y-3" aria-label="Projects">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="tech-label">Projects · {fmtNum(projects.length)}</h2>
-              <div className="flex items-center gap-2">{actionButtons}</div>
+              <div className="flex flex-wrap items-center gap-2">{actionButtons}</div>
             </div>
+            <p className="text-ink-dim text-[13px]">
+              Open a saved project file ({PROJECT_FILE_EXTENSION}) to resume editing, or a dataset
+              file to start a new project.
+            </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {projects.map((p, i) => (
                 <div
@@ -185,10 +283,11 @@ export function HomePage() {
       <input
         ref={fileInputRef}
         type="file"
-        accept={ACCEPT_EXTENSIONS.join(',')}
+        accept={[...ACCEPT_EXTENSIONS, PROJECT_FILE_EXTENSION].join(',')}
+        disabled={!dropEnabled}
         className="sr-only"
         tabIndex={-1}
-        aria-label="Dataset file to open"
+        aria-label="Project or dataset file to open"
         onChange={(e) => {
           openFiles(e.target.files);
           e.target.value = ''; // allow picking the same file again
@@ -203,12 +302,24 @@ export function HomePage() {
         )}
       >
         <p className="bg-surface text-ink border-hairline rounded-(--radius-control) border px-4 py-2 text-sm font-medium shadow-lg">
-          Drop to open as a new project
+          Drop a project file ({PROJECT_FILE_EXTENSION}) or a dataset file to open it
         </p>
       </div>
 
       <NewProjectDialog open={newOpen} onOpenChange={setNewOpen} />
-      <OpenFileDialog file={openFile} onClose={() => setOpenFile(null)} />
+      <OpenFileDialog
+        file={fileState?.kind === 'dataset' ? fileState.file : null}
+        onClose={() => showFileState(null)}
+      />
+      {conflict && (
+        <ProjectFileConflictDialog
+          local={conflict.local}
+          incoming={conflict.incoming}
+          busy={conflict.busy}
+          onCancel={() => resolveConflict('cancel')}
+          onChoose={resolveConflict}
+        />
+      )}
     </div>
   );
 }
