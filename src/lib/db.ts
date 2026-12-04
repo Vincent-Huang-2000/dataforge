@@ -59,8 +59,8 @@ export const db = new DataForgeDB();
 /** Only string-keyed application settings belong in portable global backups. */
 export async function getBackupSettings(): Promise<SettingEntry[]> {
   const settings = await db.settings.toArray();
-  return settings.filter((s): s is SettingEntry =>
-    typeof s.key === 'string' && !s.key.toLowerCase().includes('token'),
+  return settings.filter(
+    (s): s is SettingEntry => typeof s.key === 'string' && !s.key.toLowerCase().includes('token'),
   );
 }
 

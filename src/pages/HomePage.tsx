@@ -281,7 +281,11 @@ export function HomePage() {
                   className="animate-rise"
                   style={{ animationDelay: `${Math.min(i, 9) * 35}ms` }}
                 >
-                  <ProjectCard project={p} exampleCount={counts?.[p.id]} actionsDisabled={!dropEnabled} />
+                  <ProjectCard
+                    project={p}
+                    exampleCount={counts?.[p.id]}
+                    actionsDisabled={!dropEnabled}
+                  />
                 </div>
               ))}
             </div>

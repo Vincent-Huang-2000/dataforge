@@ -40,12 +40,18 @@ async function localSummary({ id, name, updatedAt }: Project): Promise<LocalProj
   // The compound index supplies [projectId, updatedAt] without loading message bodies.
   const latestExampleAt = (latestKey as [string, number] | undefined)?.[1] ?? updatedAt;
   return {
-    id, name, modifiedAt: Math.max(updatedAt, latestExampleAt), exampleCount,
+    id,
+    name,
+    modifiedAt: Math.max(updatedAt, latestExampleAt),
+    exampleCount,
     changeToken: typeof token?.value === 'string' ? token.value : null,
   };
 }
 
-function sameSummary(current: LocalProjectFileSummary, confirmed: LocalProjectFileSummary): boolean {
+function sameSummary(
+  current: LocalProjectFileSummary,
+  confirmed: LocalProjectFileSummary,
+): boolean {
   return (
     current.id === confirmed.id &&
     current.name === confirmed.name &&

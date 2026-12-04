@@ -77,7 +77,8 @@ export async function countProjectTokens(
     );
     const counts = await countTokensFor(targets);
     const updates = targets.map((e, j) => ({
-      key: e.id, changes: { tokenCount: counts[j] ?? null },
+      key: e.id,
+      changes: { tokenCount: counts[j] ?? null },
     }));
     await commit(() => db.examples.bulkUpdate(updates));
     counted += targets.length;

@@ -10,8 +10,13 @@ import { db, getProjectCounts } from '@/lib/db';
 import { projectPaletteItem } from '@/lib/homeLauncher';
 
 const project: Project = {
-  id: '__proto__', name: 'Support', description: '', targetModelId: null, datasetType: 'sft',
-  createdAt: 10, updatedAt: 10,
+  id: '__proto__',
+  name: 'Support',
+  description: '',
+  targetModelId: null,
+  datasetType: 'sft',
+  createdAt: 10,
+  updatedAt: 10,
 };
 afterEach(async () => {
   await db.delete({ disableAutoOpen: false });
@@ -36,7 +41,9 @@ describe('project launcher', () => {
   it('disables the card menu while the launcher owns a pending file', () => {
     const trigger = (actionsDisabled: boolean) => {
       const props = { project, exampleCount: 1, actionsDisabled };
-      const html = renderToStaticMarkup(createElement(MemoryRouter, {}, createElement(ProjectCard, props)));
+      const html = renderToStaticMarkup(
+        createElement(MemoryRouter, {}, createElement(ProjectCard, props)),
+      );
       return html.match(/<button\b[^>]*aria-label="Actions for project Support"[^>]*>/)?.[0];
     };
     expect(trigger(true)).toMatch(/\sdisabled=""/);

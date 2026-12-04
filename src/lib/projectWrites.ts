@@ -3,7 +3,9 @@ import { newLocalToken, projectGenerationKey } from '@/lib/projectChanges';
 
 export class ProjectReplacedError extends Error {
   constructor() {
-    super('The project was replaced or removed. Start the operation again to use the current data.');
+    super(
+      'The project was replaced or removed. Start the operation again to use the current data.',
+    );
     this.name = 'ProjectReplacedError';
   }
 }

@@ -113,7 +113,11 @@ export function ProjectCard({
                 {isSaving ? <Spinner /> : <Download />}
                 {isSaving ? 'Saving project file…' : 'Save project file'}
               </DropdownMenuItem>
-              <DropdownMenuItem destructive disabled={actionsDisabled} onSelect={() => setDialog('delete')}>
+              <DropdownMenuItem
+                destructive
+                disabled={actionsDisabled}
+                onSelect={() => setDialog('delete')}
+              >
                 <Trash2 /> Delete
               </DropdownMenuItem>
             </DropdownMenuContent>

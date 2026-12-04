@@ -15,7 +15,10 @@ const live = vi.hoisted(() => ({
   value: undefined as Example | null | undefined,
 }));
 vi.mock('dexie-react-hooks', () => ({
-  useLiveQuery: (query: typeof live.query) => { live.query = query; return live.value; },
+  useLiveQuery: (query: typeof live.query) => {
+    live.query = query;
+    return live.value;
+  },
 }));
 
 function render(projectId: string, search: URLSearchParams) {
@@ -40,7 +43,9 @@ describe('inspector selection', () => {
   it('selects the exact stored row after grid navigation, refresh, next and previous', async () => {
     const ids = ['row\ud800', 'row\ufffd', 'row~d800'];
     for (const [index, id] of ids.entries()) {
-      await db.examples.add(createExample({ id, projectId: 'A', messages: [], tags: [`tag-${index}`] }));
+      await db.examples.add(
+        createExample({ id, projectId: 'A', messages: [], tags: [`tag-${index}`] }),
+      );
     }
     let params = new URLSearchParams('q=work');
     for (const index of [0, 1, 2, 1, 0]) {
@@ -56,7 +61,9 @@ describe('inspector selection', () => {
   });
 
   it('never exposes edit actions for a foreign deep link or a previous project’s cached row', async () => {
-    await db.examples.add(createExample({ id: 'foreign', projectId: 'B', messages: [], tags: ['B-private'] }));
+    await db.examples.add(
+      createExample({ id: 'foreign', projectId: 'B', messages: [], tags: ['B-private'] }),
+    );
     const search = new URLSearchParams('ex=foreign');
     expect(await load('B', search)).toContain('aria-label="Flag example"');
     for (const html of [render('A', search), await load('A', search)]) {

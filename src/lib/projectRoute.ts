@@ -6,8 +6,9 @@ export const WORKBENCH_ROUTES = {
 } as const;
 
 export function encodeRouteId(id: string): string {
-  return id.replace(/[^A-Za-z0-9_-]/g, (unit) =>
-    `~${unit.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  return id.replace(
+    /[^A-Za-z0-9_-]/g,
+    (unit) => `~${unit.charCodeAt(0).toString(16).padStart(4, '0')}`,
   );
 }
 
@@ -28,7 +29,9 @@ export function projectPath(projectId: string, page: string): string {
 
 export function projectIdFromParams(params?: { projectId?: string; encodedProjectId?: string }) {
   if (params?.projectId !== undefined) return params.projectId;
-  return params?.encodedProjectId === undefined ? undefined : decodeRouteId(params.encodedProjectId);
+  return params?.encodedProjectId === undefined
+    ? undefined
+    : decodeRouteId(params.encodedProjectId);
 }
 
 /** Also works from the global command palette, outside the nested workbench routes. */

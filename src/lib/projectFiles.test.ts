@@ -3,7 +3,13 @@ import Dexie from 'dexie';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectFileV1 } from '@/engine/projectFile';
 import { analyzeDataset, cleanExample } from '@/engine/quality';
-import { createExample, DEFAULT_CLEANING, type Example, type Job, type Project } from '@/engine/types';
+import {
+  createExample,
+  DEFAULT_CLEANING,
+  type Example,
+  type Job,
+  type Project,
+} from '@/engine/types';
 import { generateSynthetic } from '@/lib/ai/generate';
 import type { ChatFn } from '@/lib/ai/runner';
 import { bulkAddExamples, DataForgeDB, db, getBackupSettings, getProjectSnapshot } from '@/lib/db';
@@ -53,7 +59,9 @@ async function confirmLocal(file: ProjectFileV1) {
 
 function gate() {
   let release!: () => void;
-  const promise = new Promise<void>((resolve) => { release = resolve; });
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   return { promise, release };
 }
 
@@ -61,8 +69,12 @@ const reply = { content: '[{"instruction":"Question?","response":"Generated answ
 
 function generate(projectId: string, chatFn: ChatFn) {
   return generateSynthetic({
-    projectId, chatFn, technique: 'persona', count: 1,
-    provider: { id: 'openai', apiKey: '', enabled: true }, model: 'test',
+    projectId,
+    chatFn,
+    technique: 'persona',
+    count: 1,
+    provider: { id: 'openai', apiKey: '', enabled: true },
+    model: 'test',
   });
 }
 
@@ -177,7 +189,12 @@ describe('importProjectFile', () => {
     expect(results).toContainEqual({ kind: 'opened', projectId: 'A' });
     expect(results).toContainEqual({
       kind: 'conflict',
-      local: expect.objectContaining({ id: 'A', name: '客服对话', modifiedAt: 20, exampleCount: 1 }),
+      local: expect.objectContaining({
+        id: 'A',
+        name: '客服对话',
+        modifiedAt: 20,
+        exampleCount: 1,
+      }),
     });
     expect(await getProjectSnapshot('A')).toEqual({
       project: file.project,
@@ -256,7 +273,8 @@ describe('importProjectFile', () => {
     try {
       await otherTab.examples.update('other', { reviewed: true });
       expect(await importProjectFile(file, { kind: 'replace', local: fresh.local })).toEqual({
-        kind: 'opened', projectId: 'A',
+        kind: 'opened',
+        projectId: 'A',
       });
     } finally {
       otherTab.close();
@@ -308,7 +326,8 @@ describe('importProjectFile', () => {
     expect(fresh.kind).toBe('conflict');
     if (fresh.kind !== 'conflict') throw new Error('Lost the first edit of an older record');
     expect(await importProjectFile(file, { kind: 'replace', local: fresh.local })).toEqual({
-      kind: 'opened', projectId: project.id,
+      kind: 'opened',
+      projectId: project.id,
     });
     expect(await getProjectSnapshot(project.id)).toEqual({ project, examples: [] });
 
@@ -500,7 +519,8 @@ describe('importProjectFile', () => {
         otherTab.close();
       }
       expect(await importProjectFile(file, { kind: 'replace', local })).toEqual({
-        kind: 'opened', projectId: 'A',
+        kind: 'opened',
+        projectId: 'A',
       });
       expect(await generate('B', async () => reply).promise).toMatchObject({ done: 1 });
     } finally {
@@ -512,38 +532,57 @@ describe('importProjectFile', () => {
     expect(await generate('A', async () => reply).promise).toMatchObject({ done: 1 });
   });
 
-  it.each(['clean', 'scan', 'tokens'] as const)('discards held %s results after replacement', async (operation) => {
-    await seed(p('A'), [e('shared', 'A', { messages: [{ role: 'user', content: '  old  ' }] })]);
-    const rows = operation === 'clean' ? [] : [e('shared', 'A', { tokenCount: 17, qualityScore: 73 })];
-    const file = f(p('A'), rows);
-    const local = await confirmLocal(file);
-    const entered = gate();
-    const resume = gate();
-    const hold = async () => { entered.release(); await resume.promise; };
-    vi.spyOn(workerClient, 'cleanExamples').mockImplementation(async (examples, opts) => {
-      await hold();
-      return examples.map((row) => cleanExample(row, opts));
-    });
-    vi.spyOn(workerClient, 'analyzeExamples').mockImplementation(async (examples) => {
-      await hold();
-      return analyzeDataset(examples);
-    });
-    vi.spyOn(workerClient, 'countTokensFor').mockImplementation(async () => { await hold(); return [99]; });
-    const work = operation === 'clean' ? applyProjectCleaning('A', DEFAULT_CLEANING, () => {})
-      : operation === 'scan' ? scanProject('A', undefined, () => {}, () => {})
-      : countProjectTokens('A', ['shared'], () => {});
-    try {
-      await entered.promise;
-      expect(await importProjectFile(file, { kind: 'replace', local })).toEqual({
-        kind: 'opened', projectId: 'A',
+  it.each(['clean', 'scan', 'tokens'] as const)(
+    'discards held %s results after replacement',
+    async (operation) => {
+      await seed(p('A'), [e('shared', 'A', { messages: [{ role: 'user', content: '  old  ' }] })]);
+      const rows =
+        operation === 'clean' ? [] : [e('shared', 'A', { tokenCount: 17, qualityScore: 73 })];
+      const file = f(p('A'), rows);
+      const local = await confirmLocal(file);
+      const entered = gate();
+      const resume = gate();
+      const hold = async () => {
+        entered.release();
+        await resume.promise;
+      };
+      vi.spyOn(workerClient, 'cleanExamples').mockImplementation(async (examples, opts) => {
+        await hold();
+        return examples.map((row) => cleanExample(row, opts));
       });
-    } finally {
-      resume.release();
-      await Promise.allSettled([work]);
-    }
-    expect(await getProjectSnapshot('A')).toEqual({ project: file.project, examples: rows });
-    await expect(work).rejects.toThrow(/project.*replaced/i);
-  });
+      vi.spyOn(workerClient, 'analyzeExamples').mockImplementation(async (examples) => {
+        await hold();
+        return analyzeDataset(examples);
+      });
+      vi.spyOn(workerClient, 'countTokensFor').mockImplementation(async () => {
+        await hold();
+        return [99];
+      });
+      const work =
+        operation === 'clean'
+          ? applyProjectCleaning('A', DEFAULT_CLEANING, () => {})
+          : operation === 'scan'
+            ? scanProject(
+                'A',
+                undefined,
+                () => {},
+                () => {},
+              )
+            : countProjectTokens('A', ['shared'], () => {});
+      try {
+        await entered.promise;
+        expect(await importProjectFile(file, { kind: 'replace', local })).toEqual({
+          kind: 'opened',
+          projectId: 'A',
+        });
+      } finally {
+        resume.release();
+        await Promise.allSettled([work]);
+      }
+      expect(await getProjectSnapshot('A')).toEqual({ project: file.project, examples: rows });
+      await expect(work).rejects.toThrow(/project.*replaced/i);
+    },
+  );
 
   it('lets a genuine writer finish after an ordinary edit and a rolled-back replacement', async () => {
     await seed(p('A'), [e('old', 'A')]);
@@ -561,7 +600,9 @@ describe('importProjectFile', () => {
       await setFlagged(['old'], true);
       const file = f(p('A'), [e('foreign', 'A')]);
       const local = await confirmLocal(file);
-      await expect(importProjectFile(file, { kind: 'replace', local })).rejects.toThrow(/example ID/i);
+      await expect(importProjectFile(file, { kind: 'replace', local })).rejects.toThrow(
+        /example ID/i,
+      );
     } finally {
       resume.release();
       await handle.promise;
@@ -571,10 +612,13 @@ describe('importProjectFile', () => {
     expect((await db.examples.get('old'))?.flagged).toBe(true);
 
     vi.spyOn(workerClient, 'cleanExamples').mockRejectedValueOnce(new Error('Worker failed'));
-    await expect(applyProjectCleaning('A', DEFAULT_CLEANING, () => {})).rejects.toThrow('Worker failed');
+    await expect(applyProjectCleaning('A', DEFAULT_CLEANING, () => {})).rejects.toThrow(
+      'Worker failed',
+    );
     const empty = f(p('A'), []);
-    expect(await importProjectFile(empty, { kind: 'replace', local: await confirmLocal(empty) }))
-      .toEqual({ kind: 'opened', projectId: 'A' });
+    expect(
+      await importProjectFile(empty, { kind: 'replace', local: await confirmLocal(empty) }),
+    ).toEqual({ kind: 'opened', projectId: 'A' });
   });
 
   it('rolls back replacement if an incoming example ID belongs to B', async () => {
