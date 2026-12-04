@@ -9,7 +9,7 @@
  *    never shipped anywhere — BYOK threat model documented in README).
  */
 import Dexie, { type EntityTable } from 'dexie';
-import { projectChangeKey, trackProjectChanges } from '@/lib/projectChanges';
+import { projectChangeKey, projectGenerationKey, trackProjectChanges } from '@/lib/projectChanges';
 import type { ProjectSnapshot } from '@/engine/projectFile';
 import type { Example, Job, Project, ProviderConfig } from '@/engine/types';
 
@@ -26,7 +26,7 @@ export interface SettingEntry {
 }
 
 interface LocalProjectToken {
-  key: ReturnType<typeof projectChangeKey>;
+  key: ReturnType<typeof projectChangeKey | typeof projectGenerationKey>;
   value: string;
 }
 
@@ -132,6 +132,6 @@ export async function deleteProjectCascade(projectId: string): Promise<void> {
     await db.examples.where('projectId').equals(projectId).delete();
     await db.jobs.where('projectId').equals(projectId).delete();
     await db.projects.delete(projectId);
-    await db.settings.delete(projectChangeKey(projectId));
+    await db.settings.bulkDelete([projectChangeKey(projectId), projectGenerationKey(projectId)]);
   });
 }

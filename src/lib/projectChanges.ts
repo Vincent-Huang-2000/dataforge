@@ -5,6 +5,14 @@ export function projectChangeKey(id: string): ['project-change', string] {
   return ['project-change', id];
 }
 
+export function projectGenerationKey(id: string): ['project-generation', string] {
+  return ['project-generation', id];
+}
+
+export function newLocalToken(): string {
+  return crypto.getRandomValues(new Uint32Array(4)).join('-');
+}
+
 /**
  * One local token per changed project, written in the SAME IDB transaction as
  * the data. Cover bulk writes, undo and derived fields without reading bodies
@@ -44,7 +52,7 @@ export const trackProjectChanges: Middleware<DBCore> = {
             });
             if (ids.size) {
               try {
-                const value = crypto.getRandomValues(new Uint32Array(4)).join('-');
+                const value = newLocalToken();
                 const tokens = await core.table('settings').mutate({
                   type: 'put',
                   trans: request.trans,

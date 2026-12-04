@@ -12,7 +12,6 @@ import { buildEnhancePrompt, extractStrictJson, type EnhanceOp } from './prompts
 import {
   cachedChat,
   pairToMessages,
-  resolveDb,
   runBatch,
   uncacheChat,
   type BatchHandle,
@@ -164,8 +163,6 @@ export function mergeEnhanced(original: Message[], raw: unknown, op: EnhanceOp):
  * @returns The {@link BatchHandle} of the underlying job.
  */
 export function enhanceExamples(opts: EnhanceExamplesOptions): BatchHandle {
-  const database = resolveDb(opts.dbOverride);
-
   return runBatch<string>({
     projectId: opts.projectId,
     kind: 'enhance',
@@ -180,7 +177,7 @@ export function enhanceExamples(opts: EnhanceExamplesOptions): BatchHandle {
         : {}),
     },
     dbOverride: opts.dbOverride,
-    worker: async (exampleId, signal) => {
+    worker: async (exampleId, signal, database) => {
       const example: Example | undefined = await database.examples.get(exampleId);
       if (example === undefined) throw new Error(`example ${exampleId} not found`);
 

@@ -17,7 +17,6 @@ import { buildRankingPrompt, conversationTranscript, extractStrictJson } from '.
 import {
   cachedChat,
   pairToMessages,
-  resolveDb,
   runBatch,
   type BatchHandle,
   type ChatFn,
@@ -172,7 +171,6 @@ export function buildPreferencePairs(opts: BuildPreferencePairsOptions): BatchHa
   const candidateCount = Number.isFinite(requested)
     ? Math.max(MIN_CANDIDATES, Math.min(MAX_CANDIDATES, Math.floor(requested)))
     : DEFAULT_CANDIDATES;
-  const database = resolveDb(opts.dbOverride);
 
   // One nonce per RUN so identical settings sample fresh candidates on re-run.
   const runNonce = crypto.randomUUID();
@@ -192,7 +190,7 @@ export function buildPreferencePairs(opts: BuildPreferencePairsOptions): BatchHa
     items: opts.exampleIds,
     params,
     dbOverride: opts.dbOverride,
-    worker: async (exampleId, signal) => {
+    worker: async (exampleId, signal, database) => {
       const example = await database.examples.get(exampleId);
       if (example === undefined) throw new Error(`example ${exampleId} not found`);
       const prompt = promptPortion(example.messages);

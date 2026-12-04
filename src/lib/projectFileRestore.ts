@@ -3,7 +3,7 @@ import Dexie from 'dexie';
 import type { ProjectFileV1, ProjectSnapshot } from '@/engine/projectFile';
 import type { Example, Project } from '@/engine/types';
 import { db, getProjectExampleCount } from '@/lib/db';
-import { projectChangeKey } from '@/lib/projectChanges';
+import { newLocalToken, projectChangeKey, projectGenerationKey } from '@/lib/projectChanges';
 
 export interface ProjectFileSummary {
   id: string;
@@ -132,6 +132,8 @@ export function importProjectFile(
 
       await db.examples.where('projectId').equals(projectId).delete();
       await db.projects.put(file.project);
+      // Invalidate outstanding results in every tab only if this replacement commits.
+      await db.settings.put({ key: projectGenerationKey(projectId), value: newLocalToken() });
     } else {
       if (choice.kind === 'replace') {
         throw new Error('The local project no longer exists. Open the project file again.');

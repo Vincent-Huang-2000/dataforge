@@ -9,9 +9,8 @@ import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { CheckCircle2, Play } from 'lucide-react';
 
-import { db } from '@/lib/db';
 import { useFilteredExamples, type ExampleFilters } from '@/lib/hooks';
-import { analyzeExamples } from '@/lib/workerClient';
+import { scanProject } from '@/lib/projectMaintenance';
 import { cn, fmtNum } from '@/lib/utils';
 import { getModel } from '@/engine/registry';
 import type { DatasetQualitySummary, IssueSeverity, IssueType, Project } from '@/engine/types';
@@ -22,7 +21,6 @@ import { Progress, Spinner } from '@/components/ui/Controls';
 
 const NO_FILTERS: ExampleFilters = {};
 const ALL_PAGE = { offset: 0, limit: 100_000 };
-const WRITE_CHUNK = 1000;
 
 /** Heat-tinted score buckets, cold steel to molten (matches Analytics). */
 const SCORE_BUCKETS = [
@@ -152,34 +150,21 @@ export function ScanSection({
     setPhase('analyzing');
     const toastId = toast.loading('Scanning examples…');
     try {
-      const examples = await db.examples.where('projectId').equals(projectId).toArray();
-      if (examples.length === 0) {
+      const result = await scanProject(
+        projectId,
+        model,
+        (total) => toast.loading(`Analyzing ${fmtNum(total)} examples…`, { id: toastId }),
+        (fraction) => {
+          setPhase('saving');
+          setProgress(fraction);
+        },
+      );
+      if (result === null) {
         toast.error('No examples to scan.', { id: toastId });
         return;
       }
-      toast.loading(`Analyzing ${fmtNum(examples.length)} examples…`, { id: toastId });
-      const result = await analyzeExamples(examples, model);
-
-      setPhase('saving');
-      setProgress(0);
-      // Partial updates only: writing full rows captured before the (long)
-      // analysis would clobber edits made meanwhile. Derived metadata also
-      // must not bump updatedAt — these are not user edits.
-      for (let i = 0; i < examples.length; i += WRITE_CHUNK) {
-        const slice = examples.slice(i, i + WRITE_CHUNK);
-        await db.examples.bulkUpdate(
-          slice.map((e, j) => ({
-            key: e.id,
-            changes: {
-              qualityScore: result.reports[i + j]?.score ?? null,
-              qualityIssues: result.reports[i + j]?.issues ?? [],
-            },
-          })),
-        );
-        setProgress(Math.min(1, (i + slice.length) / examples.length));
-      }
       setSummary(result.summary);
-      toast.success(`Scored ${fmtNum(examples.length)} examples`, { id: toastId });
+      toast.success(`Scored ${fmtNum(result.count)} examples`, { id: toastId });
     } catch (err) {
       toast.error(`Scan failed: ${err instanceof Error ? err.message : String(err)}`, {
         id: toastId,

@@ -2,10 +2,14 @@ import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectFileV1 } from '@/engine/projectFile';
-import { createExample, type Example, type Job, type Project } from '@/engine/types';
+import { analyzeDataset, cleanExample } from '@/engine/quality';
+import { createExample, DEFAULT_CLEANING, type Example, type Job, type Project } from '@/engine/types';
+import { generateSynthetic } from '@/lib/ai/generate';
+import type { ChatFn } from '@/lib/ai/runner';
 import { bulkAddExamples, DataForgeDB, db, getBackupSettings, getProjectSnapshot } from '@/lib/db';
 import { importProjectFile, setFlagged, summarizeSnapshot } from '@/lib/mutations';
 import { downloadProjectFile, projectFileName, projectForExportRoute } from '@/lib/projectFiles';
+import { applyProjectCleaning, countProjectTokens, scanProject } from '@/lib/projectMaintenance';
 import { undo, useUndoStore, withUndo } from '@/lib/undo';
 import * as workerClient from '@/lib/workerClient';
 
@@ -45,6 +49,21 @@ async function confirmLocal(file: ProjectFileV1) {
   const result = await importProjectFile(file);
   if (result.kind !== 'conflict') throw new Error('Expected an existing local project');
   return result.local;
+}
+
+function gate() {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => { release = resolve; });
+  return { promise, release };
+}
+
+const reply = { content: '[{"instruction":"Question?","response":"Generated answer"}]' };
+
+function generate(projectId: string, chatFn: ChatFn) {
+  return generateSynthetic({
+    projectId, chatFn, technique: 'persona', count: 1,
+    provider: { id: 'openai', apiKey: '', enabled: true }, model: 'test',
+  });
 }
 
 afterEach(async () => {
@@ -457,6 +476,105 @@ describe('importProjectFile', () => {
     });
     expect(await getProjectSnapshot('A')).toEqual({ project: file.project, examples: [] });
     expect(await db.jobs.toArray()).toEqual([{ ...job, status: 'completed' }, otherJob]);
+  });
+
+  it('does not insert a held generation response after Dismiss and an accepted empty restore', async () => {
+    await seed(p('A'), [e('old', 'A')]);
+    await seed(p('B'), []);
+    const file = f(p('A'), []);
+    const local = await confirmLocal(file);
+    const entered = gate();
+    const resume = gate();
+    const handle = generate('A', async () => {
+      entered.release();
+      await resume.promise;
+      return reply;
+    });
+    try {
+      await entered.promise;
+      // The indicator dismisses the persisted job without aborting the transport.
+      const otherTab = new DataForgeDB();
+      try {
+        await otherTab.jobs.update(handle.jobId, { status: 'cancelled', updatedAt: Date.now() });
+      } finally {
+        otherTab.close();
+      }
+      expect(await importProjectFile(file, { kind: 'replace', local })).toEqual({
+        kind: 'opened', projectId: 'A',
+      });
+      expect(await generate('B', async () => reply).promise).toMatchObject({ done: 1 });
+    } finally {
+      resume.release();
+      await handle.promise;
+    }
+    expect(await getProjectSnapshot('A')).toEqual({ project: file.project, examples: [] });
+    expect((await getProjectSnapshot('B')).examples).toHaveLength(1);
+    expect(await generate('A', async () => reply).promise).toMatchObject({ done: 1 });
+  });
+
+  it.each(['clean', 'scan', 'tokens'] as const)('discards held %s results after replacement', async (operation) => {
+    await seed(p('A'), [e('shared', 'A', { messages: [{ role: 'user', content: '  old  ' }] })]);
+    const rows = operation === 'clean' ? [] : [e('shared', 'A', { tokenCount: 17, qualityScore: 73 })];
+    const file = f(p('A'), rows);
+    const local = await confirmLocal(file);
+    const entered = gate();
+    const resume = gate();
+    const hold = async () => { entered.release(); await resume.promise; };
+    vi.spyOn(workerClient, 'cleanExamples').mockImplementation(async (examples, opts) => {
+      await hold();
+      return examples.map((row) => cleanExample(row, opts));
+    });
+    vi.spyOn(workerClient, 'analyzeExamples').mockImplementation(async (examples) => {
+      await hold();
+      return analyzeDataset(examples);
+    });
+    vi.spyOn(workerClient, 'countTokensFor').mockImplementation(async () => { await hold(); return [99]; });
+    const work = operation === 'clean' ? applyProjectCleaning('A', DEFAULT_CLEANING, () => {})
+      : operation === 'scan' ? scanProject('A', undefined, () => {}, () => {})
+      : countProjectTokens('A', ['shared'], () => {});
+    try {
+      await entered.promise;
+      expect(await importProjectFile(file, { kind: 'replace', local })).toEqual({
+        kind: 'opened', projectId: 'A',
+      });
+    } finally {
+      resume.release();
+      await Promise.allSettled([work]);
+    }
+    expect(await getProjectSnapshot('A')).toEqual({ project: file.project, examples: rows });
+    await expect(work).rejects.toThrow(/project.*replaced/i);
+  });
+
+  it('lets a genuine writer finish after an ordinary edit and a rolled-back replacement', async () => {
+    await seed(p('A'), [e('old', 'A')]);
+    await seed(p('B'), [e('foreign', 'B')]);
+    const entered = gate();
+    const resume = gate();
+    const handle = generate('A', async () => {
+      entered.release();
+      await resume.promise;
+      return reply;
+    });
+    try {
+      await entered.promise;
+      await db.jobs.update(handle.jobId, { status: 'cancelled' });
+      await setFlagged(['old'], true);
+      const file = f(p('A'), [e('foreign', 'A')]);
+      const local = await confirmLocal(file);
+      await expect(importProjectFile(file, { kind: 'replace', local })).rejects.toThrow(/example ID/i);
+    } finally {
+      resume.release();
+      await handle.promise;
+    }
+    expect(await handle.promise).toMatchObject({ done: 1, status: 'completed' });
+    expect((await getProjectSnapshot('A')).examples).toHaveLength(2);
+    expect((await db.examples.get('old'))?.flagged).toBe(true);
+
+    vi.spyOn(workerClient, 'cleanExamples').mockRejectedValueOnce(new Error('Worker failed'));
+    await expect(applyProjectCleaning('A', DEFAULT_CLEANING, () => {})).rejects.toThrow('Worker failed');
+    const empty = f(p('A'), []);
+    expect(await importProjectFile(empty, { kind: 'replace', local: await confirmLocal(empty) }))
+      .toEqual({ kind: 'opened', projectId: 'A' });
   });
 
   it('rolls back replacement if an incoming example ID belongs to B', async () => {

@@ -13,10 +13,9 @@ import {
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
-import { db } from '@/lib/db';
 import { useFilteredExamples, type ExampleFilters } from '@/lib/hooks';
+import { countProjectTokens } from '@/lib/projectMaintenance';
 import { useRouteProjectId } from '@/lib/projectRoute';
-import { countTokensFor } from '@/lib/workerClient';
 import { cn, fmtNum } from '@/lib/utils';
 import { DATASET_TYPES, SPLITS } from '@/engine/types';
 import type { DatasetType, Message, SplitName } from '@/engine/types';
@@ -205,28 +204,18 @@ export function AnalyticsPage() {
   }, [data]);
 
   async function handleComputeTokens() {
-    if (computing || !data) return;
-    const targets = data.rows.filter((e) => e.tokenCount == null);
+    if (computing || !data || !projectId) return;
+    const targets = data.rows.filter((e) => e.tokenCount == null).map((e) => e.id);
     if (targets.length === 0) return;
     setComputing(true);
     const toastId = toast.loading(`Counting tokens for ${fmtNum(targets.length)} examples…`);
     try {
-      const CHUNK = 1000;
-      let done = 0;
-      for (let i = 0; i < targets.length; i += CHUNK) {
-        const slice = targets.slice(i, i + CHUNK);
-        const counts = await countTokensFor(slice);
-        // Partial updates only: full-row writes would clobber edits made while
-        // counting runs, and derived metadata must not bump updatedAt.
-        await db.examples.bulkUpdate(
-          slice.map((e, j) => ({ key: e.id, changes: { tokenCount: counts[j] ?? null } })),
-        );
-        done += slice.length;
+      const counted = await countProjectTokens(projectId, targets, (done) => {
         toast.loading(`Counting tokens… ${fmtNum(done)} / ${fmtNum(targets.length)}`, {
           id: toastId,
         });
-      }
-      toast.success(`Tokenized ${fmtNum(targets.length)} examples`, { id: toastId });
+      });
+      toast.success(`Tokenized ${fmtNum(counted)} examples`, { id: toastId });
     } catch (err) {
       toast.error(`Token counting failed: ${err instanceof Error ? err.message : String(err)}`, {
         id: toastId,
