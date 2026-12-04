@@ -5,13 +5,14 @@
  * virtualized DataGrid with a resizable right-docked inspector that can maximize.
  * Filter state lives in component state and mirrors into URL params
  * (split, type, q, flagged, issues) so views are shareable; the selected
- * example travels in the `ex` param.
+ * example travels in `ex` (or `ex16` for IDs with a lone UTF-16 surrogate).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { DATASET_TYPES } from '@/engine/types';
+import { exampleIdFromSearch, withExampleId } from '@/lib/exampleRoute';
 import { useFilteredDataset, useProject, type ExampleFilters } from '@/lib/hooks';
 import { addExample } from '@/lib/mutations';
 import { useRouteProjectId } from '@/lib/projectRoute';
@@ -200,33 +201,19 @@ export function DatasetPage() {
     setFilters({ ...DEFAULT_FILTERS });
   }, []);
 
-  const exampleId = searchParams.get('ex');
+  const exampleId = exampleIdFromSearch(searchParams);
 
   // Replace, never push: Back should leave the page, not walk through every
   // example inspected along the way.
   const openExample = useCallback(
     (id: string) => {
-      setSearchParams(
-        (prev) => {
-          const next = new URLSearchParams(prev);
-          next.set('ex', id);
-          return next;
-        },
-        { replace: true },
-      );
+      setSearchParams((prev) => withExampleId(prev, id), { replace: true });
     },
     [setSearchParams],
   );
 
   const closeInspector = useCallback(() => {
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.delete('ex');
-        return next;
-      },
-      { replace: true },
-    );
+    setSearchParams((prev) => withExampleId(prev, null), { replace: true });
   }, [setSearchParams]);
 
   const handleNewExample = useCallback(async () => {
@@ -321,6 +308,8 @@ export function DatasetPage() {
               style={isInspectorMaximized ? undefined : { width: inspectorWidth }}
             >
               <InspectorPanel
+                key={JSON.stringify([projectId, exampleId])}
+                projectId={projectId}
                 exampleId={exampleId}
                 onClose={closeInspector}
                 filteredIds={filteredIds}

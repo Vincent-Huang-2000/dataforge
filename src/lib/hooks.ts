@@ -145,8 +145,11 @@ export function useFilteredDataset(
   }, [projectId, JSON.stringify(filters), page.offset, page.limit]);
 }
 
-export function useExample(id: string | null | undefined): Example | undefined {
-  return useLiveQuery(() => (id ? db.examples.get(id) : undefined), [id]);
+export function useExample(projectId: string, id: string): Example | null | undefined {
+  const row = useLiveQuery(async () => (await db.examples.get(id)) ?? null, [projectId, id]);
+  // Live queries can return the old result on the first render of a new route.
+  if (row && (row.id !== id || row.projectId !== projectId)) return null;
+  return row;
 }
 
 export function useActiveJobs(projectId?: string): Job[] | undefined {
