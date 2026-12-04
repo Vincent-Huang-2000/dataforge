@@ -1,4 +1,5 @@
 /** Restore a validated native project file without touching other projects or restamping rows. */
+import Dexie from 'dexie';
 import type { ProjectFileV1, ProjectSnapshot } from '@/engine/projectFile';
 import type { Example, Project } from '@/engine/types';
 import { db, getProjectExampleCount } from '@/lib/db';
@@ -50,7 +51,22 @@ async function addExamples(
   for (let start = 0; start < examples.length; start += BATCH_SIZE) {
     const batch = examples.slice(start, start + BATCH_SIZE);
     // IDs are global: add, never put. A collision aborts the surrounding transaction.
-    await db.examples.bulkAdd(copy ? batch.map(copy) : batch);
+    try {
+      await db.examples.bulkAdd(copy ? batch.map(copy) : batch);
+    } catch (error) {
+      if (
+        error instanceof Dexie.BulkError &&
+        error.failures.length > 0 &&
+        error.failures.every((failure) => failure.name === 'ConstraintError')
+      ) {
+        throw new Error(
+          'An incoming example ID is already in use locally. Your local data is unchanged. ' +
+            'Choose Keep both if offered, or open the file in a different browser profile.',
+          { cause: error },
+        );
+      }
+      throw error;
+    }
   }
 }
 
@@ -108,6 +124,11 @@ export function importProjectFile(
     } else {
       if (choice.kind === 'replace') {
         throw new Error('The local project no longer exists. Open the project file again.');
+      }
+      if ((await getProjectExampleCount(projectId)) > 0) {
+        throw new Error(
+          'Local examples still use this project ID, but the local project is missing. No local data was changed.',
+        );
       }
       await db.projects.add(file.project);
     }

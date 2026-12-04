@@ -1,8 +1,9 @@
 import 'fake-indexeddb/auto';
+import Dexie from 'dexie';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectFileV1 } from '@/engine/projectFile';
 import { createExample, type Example, type Job, type Project } from '@/engine/types';
-import { db, getProjectSnapshot } from '@/lib/db';
+import { bulkAddExamples, db, getProjectSnapshot } from '@/lib/db';
 import { importProjectFile, setFlagged, summarizeSnapshot } from '@/lib/mutations';
 import { downloadProjectFile, projectFileName, projectForExportRoute } from '@/lib/projectFiles';
 import * as workerClient from '@/lib/workerClient';
@@ -156,6 +157,15 @@ describe('importProjectFile', () => {
       examples: file.examples,
     });
     expect(await getProjectSnapshot('B')).toEqual(beforeB);
+  });
+
+  it('rejects an empty file on first open if orphaned examples still use its project ID', async () => {
+    const orphan = e('local-only', 'A', { flagged: true });
+    await bulkAddExamples([orphan]);
+
+    await expect(importProjectFile(f(p('A'), []))).rejects.toThrow(/local examples.*project ID/i);
+    expect(await db.projects.get('A')).toBeUndefined();
+    expect(await db.examples.toArray()).toEqual([orphan]);
   });
 
   it('reports edits and requires a fresh decision', async () => {
@@ -357,7 +367,9 @@ describe('importProjectFile', () => {
     const file = f({ ...p('A'), name: '文件版本' }, [e('new-in-A', 'A'), e('owned-by-B', 'A')]);
 
     const local = summarizeSnapshot(beforeA);
-    await expect(importProjectFile(file, { kind: 'replace', local })).rejects.toThrow();
+    await expect(importProjectFile(file, { kind: 'replace', local })).rejects.toThrow(
+      /example ID.*local data is unchanged.*keep both/i,
+    );
     expect(await getProjectSnapshot('A')).toEqual(beforeA);
     expect(await getProjectSnapshot('B')).toEqual(beforeB);
   });
@@ -367,7 +379,9 @@ describe('importProjectFile', () => {
     const beforeB = await getProjectSnapshot('B');
     const file = f(p('A'), [e('new-in-A', 'A'), e('owned-by-B', 'A')]);
 
-    await expect(importProjectFile(file)).rejects.toThrow();
+    await expect(importProjectFile(file)).rejects.toThrow(
+      /example ID.*local data is unchanged.*browser profile/i,
+    );
     expect(await db.projects.get('A')).toBeUndefined();
     expect(await db.examples.get('new-in-A')).toBeUndefined();
     expect(await getProjectSnapshot('B')).toEqual(beforeB);
@@ -397,5 +411,17 @@ describe('importProjectFile', () => {
     await expect(importProjectFile(file)).rejects.toMatchObject({ name: 'QuotaExceededError' });
     expect(await db.projects.get('A')).toBeUndefined();
     expect(await db.examples.count()).toBe(0);
+  });
+
+  it('preserves mixed batch errors when a key collision coincides with a quota failure', async () => {
+    const file = f(p('A'), [e('a1', 'A'), e('a2', 'A')]);
+    const failure = new Dexie.BulkError('Example batch failed', {
+      0: new DOMException('ID in use', 'ConstraintError'),
+      1: new DOMException('Out of space', 'QuotaExceededError'),
+    });
+    vi.spyOn(db.examples, 'bulkAdd').mockRejectedValueOnce(failure);
+
+    await expect(importProjectFile(file)).rejects.toBe(failure);
+    expect(await db.projects.get('A')).toBeUndefined();
   });
 });
