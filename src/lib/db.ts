@@ -103,6 +103,17 @@ export async function getProjectExampleCount(projectId: string): Promise<number>
   return db.examples.where('projectId').equals(projectId).count();
 }
 
+export async function getProjectCounts(): Promise<Record<string, number>> {
+  const projects = await db.projects.toArray();
+  const counts: Record<string, number> = Object.create(null);
+  await Promise.all(
+    projects.map(async ({ id }) => {
+      counts[id] = await getProjectExampleCount(id);
+    }),
+  );
+  return counts;
+}
+
 export async function getProjectSnapshot(projectId: string): Promise<ProjectSnapshot> {
   return db.transaction('r', [db.projects, db.examples], async () => {
     const project = await db.projects.get(projectId);

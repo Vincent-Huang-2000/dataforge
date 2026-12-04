@@ -161,7 +161,7 @@ export function HomePage() {
   }
 
   const openFiles = (list: FileList | null) => {
-    if (!dropEnabled || activeAction.current || !list?.length) return;
+    if (!dropEnabled || activeAction.current || hasOpenDialog() || !list?.length) return;
     const file = list[0];
     if (list.length > 1) toast.info(`One file at a time. Opening "${file.name}".`);
     if (isProjectFileName(file.name)) {
@@ -281,7 +281,7 @@ export function HomePage() {
                   className="animate-rise"
                   style={{ animationDelay: `${Math.min(i, 9) * 35}ms` }}
                 >
-                  <ProjectCard project={p} exampleCount={counts?.[p.id]} />
+                  <ProjectCard project={p} exampleCount={counts?.[p.id]} actionsDisabled={!dropEnabled} />
                 </div>
               ))}
             </div>

@@ -3,7 +3,7 @@
  * filtering, sorting and pagination behave identically across surfaces.
  */
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from '@/lib/db';
+import { db, getProjectCounts } from '@/lib/db';
 import type { DatasetType, Example, Job, Project, ProviderConfig, SplitName } from '@/engine/types';
 
 export function useProjects(): Project[] | undefined {
@@ -15,16 +15,7 @@ export function useProject(projectId: string | undefined): Project | undefined {
 }
 
 export function useProjectCounts(): Record<string, number> | undefined {
-  return useLiveQuery(async () => {
-    const projects = await db.projects.toArray();
-    const counts: Record<string, number> = {};
-    await Promise.all(
-      projects.map(async (p) => {
-        counts[p.id] = await db.examples.where('projectId').equals(p.id).count();
-      }),
-    );
-    return counts;
-  }, []);
+  return useLiveQuery(getProjectCounts, []);
 }
 
 export interface ExampleFilters {

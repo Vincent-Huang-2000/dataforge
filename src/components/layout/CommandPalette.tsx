@@ -31,6 +31,7 @@ import { Dialog, DialogContent } from '@/components/ui/Dialog';
 import { TypeBadge } from '@/components/ui/Badge';
 import { Kbd } from '@/components/ui/Controls';
 import { useProjects } from '@/lib/hooks';
+import { projectPaletteItem } from '@/lib/homeLauncher';
 import { projectPath, useRouteProjectId } from '@/lib/projectRoute';
 import { useUiStore } from '@/lib/store';
 import { redo, undo, useUndoStore } from '@/lib/undo';
@@ -169,8 +170,7 @@ export function CommandPalette() {
                 {otherProjects.map((project) => (
                   <PaletteItem
                     key={project.id}
-                    value={`project-${project.id}`}
-                    keywords={[project.name]}
+                    {...projectPaletteItem(project)}
                     onSelect={() => run(() => navigate(projectPath(project.id, 'data')))}
                   >
                     <Folder aria-hidden="true" />

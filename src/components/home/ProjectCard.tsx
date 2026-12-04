@@ -28,9 +28,11 @@ import { Input, Label } from '@/components/ui/Input';
 export function ProjectCard({
   project,
   exampleCount,
+  actionsDisabled,
 }: {
   project: Project;
   exampleCount: number | undefined;
+  actionsDisabled: boolean;
 }) {
   const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null);
   const [renameValue, setRenameValue] = useState(project.name);
@@ -84,7 +86,7 @@ export function ProjectCard({
             </h3>
           </Link>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
+            <DropdownMenuTrigger asChild disabled={actionsDisabled}>
               <Button
                 size="icon"
                 variant="ghost"
@@ -96,6 +98,7 @@ export function ProjectCard({
             </DropdownMenuTrigger>
             <DropdownMenuContent>
               <DropdownMenuItem
+                disabled={actionsDisabled}
                 onSelect={() => {
                   setRenameValue(project.name);
                   setDialog('rename');
@@ -110,7 +113,7 @@ export function ProjectCard({
                 {isSaving ? <Spinner /> : <Download />}
                 {isSaving ? 'Saving project file…' : 'Save project file'}
               </DropdownMenuItem>
-              <DropdownMenuItem destructive onSelect={() => setDialog('delete')}>
+              <DropdownMenuItem destructive disabled={actionsDisabled} onSelect={() => setDialog('delete')}>
                 <Trash2 /> Delete
               </DropdownMenuItem>
             </DropdownMenuContent>
