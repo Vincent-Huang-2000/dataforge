@@ -3,7 +3,7 @@
  *
  * Every bundle ships a `README.md` with install + train instructions pinned to
  * the framework versions the configs were generated for (Axolotl 0.22,
- * TRL 1.20, LLaMA-Factory 0.9.5, MS-SWIFT 4.6, Unsloth 2026.6, OpenAI
+ * TRL 1.20, LLaMA-Factory 0.9.5, MS-SWIFT 4.6, Unsloth 2026.12, OpenAI
  * fine-tuning API), the dataset stats, and DataForge provenance.
  *
  * Runtime-environment agnostic: no DOM, no React.
@@ -14,6 +14,7 @@ import { SPLITS } from '@/engine/types';
 import type { RenderContext } from './jsonl';
 import { buildMsSwiftCommand } from './msSwift';
 import { TRL_INSTALL_COMMAND } from './trl';
+import { UNSLOTH_INSTALL_COMMAND } from './unsloth';
 
 /** Human-readable framework label (with the pinned version where relevant). */
 export const FRAMEWORK_LABELS: Record<FrameworkId, string> = {
@@ -22,7 +23,7 @@ export const FRAMEWORK_LABELS: Record<FrameworkId, string> = {
   trl: 'TRL 1.20',
   'llama-factory': 'LLaMA-Factory 0.9.5',
   'ms-swift': 'MS-SWIFT 4.6',
-  unsloth: 'Unsloth 2026.6',
+  unsloth: 'Unsloth 2026.12',
   'openai-ft': 'OpenAI fine-tuning API',
   alpaca: 'Alpaca (legacy)',
   sharegpt: 'ShareGPT (legacy)',
@@ -249,13 +250,13 @@ function frameworkSection(
       ].join('\n');
     case 'unsloth':
       return [
-        '## Train with Unsloth 2026.6',
+        '## Train with Unsloth 2026.12',
         '',
-        codeBlock('bash', ['pip install "unsloth==2026.6.*"', 'python train.py'].join('\n')),
+        codeBlock('bash', [UNSLOTH_INSTALL_COMMAND, 'python train.py'].join('\n')),
         '',
         'The generated `train.py` loads the base model 4-bit via `FastLanguageModel`,',
         options.datasetType === 'pretrain'
-          ? 'attaches LoRA adapters (including `embed_tokens` / `lm_head`), appends EOS to each\ndocument and runs `UnslothTrainer` continued pretraining with a separate embedding learning rate.'
+          ? 'attaches LoRA adapters, trains `embed_tokens` / `lm_head` as full weights (which needs more\nGPU memory), appends EOS to each document and runs `UnslothTrainer` continued pretraining\nwith a separate embedding learning rate.'
           : 'attaches LoRA adapters, and runs the TRL trainer matching this dataset type.',
       ].join('\n');
     case 'openai-ft':

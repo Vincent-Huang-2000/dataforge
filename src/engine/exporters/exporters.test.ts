@@ -744,10 +744,24 @@ describe('unsloth', () => {
     expect(fileContent(bundleFor('unsloth', 'rl'), 'train.py')).toContain('GRPOTrainer');
   });
 
-  it('imports the KTO trainer from top-level trl, since Unsloth 2026.6 caps TRL at 0.24', () => {
+  it('imports the KTO trainer from top-level trl', () => {
     const script = fileContent(bundleFor('unsloth', 'kto'), 'train.py');
     expect(script).toContain('from trl import KTOConfig, KTOTrainer');
     expect(script).not.toContain('trl.experimental');
+  });
+
+  it('passes the warmup ratio as fractional warmup_steps and requires transformers 5.2+', () => {
+    for (const type of DATASET_TYPES) {
+      const bundle = bundleFor('unsloth', type);
+      const script = fileContent(bundle, 'train.py');
+      expect(script, type).toContain('warmup_steps=0.1');
+      expect(script, type).not.toContain('warmup_ratio');
+      for (const content of [script, fileContent(bundle, 'README.md')]) {
+        const install = content.split('\n').find((line) => line.includes('pip install'));
+        expect(install, type).toContain('"unsloth==2026.12.*"');
+        expect(install, type).toContain('"transformers>=5.2"');
+      }
+    }
   });
 });
 
@@ -936,9 +950,12 @@ describe('pretrain', () => {
     expect(script).toContain('UnslothTrainer');
     expect(script).toContain('embedding_learning_rate=5e-6');
     expect(script).toContain('learning_rate=5e-5');
-    expect(script).toContain('"embed_tokens", "lm_head"');
+    expect(script).toContain('modules_to_save=["embed_tokens", "lm_head"],');
+    // TRL rejects LoRA on lm_head, so neither module may be a LoRA target.
+    const targets = script.split('\n').find((line) => line.includes('target_modules='));
+    expect(targets).toContain('"down_proj"]');
     expect(script).toContain('EOS_TOKEN');
-    // Other dataset types keep the plain projection targets.
+    // Other dataset types train the LoRA projections only.
     expect(fileContent(bundleFor('unsloth', 'sft'), 'train.py')).not.toContain('embed_tokens');
   });
 
@@ -1207,7 +1224,7 @@ describe('readme', () => {
       ['llama-factory', 'sft', ['LLaMA-Factory 0.9.5', 'llamafactory-cli train llamafactory.yaml']],
       ['ms-swift', 'sft', ['MS-SWIFT 4.6', 'ms-swift==4.6.*', 'swift sft', `--model ${QWEN.hfId}`]],
       ['ms-swift', 'preference', ['swift rlhf --rlhf_type dpo']],
-      ['unsloth', 'sft', ['unsloth==2026.6', 'python train.py']],
+      ['unsloth', 'sft', ['Unsloth 2026.12', 'unsloth==2026.12.*', 'python train.py']],
       ['openai-ft', 'sft', ['files.create', 'fine_tuning.jobs.create', 'purpose="fine-tune"']],
       ['openai-ft', 'preference', ['"type": "dpo"']],
       ['alpaca', 'sft', ['Alpaca']],

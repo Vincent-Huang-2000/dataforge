@@ -61,7 +61,7 @@ const SHIPPED = {
   trl: '1.20',
   llamafactory: '0.9.5',
   'ms-swift': '4.6',
-  unsloth: '2026.6',
+  unsloth: '2026.12',
 };
 const drift = [];
 for (const [pkg, shipped] of Object.entries(SHIPPED)) {
