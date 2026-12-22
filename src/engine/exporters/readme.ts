@@ -247,6 +247,11 @@ function frameworkSection(
           'bash',
           buildMsSwiftCommand({ options, model } satisfies RenderContext, 'data/train.jsonl'),
         ),
+        '',
+        '`--use_hf true` downloads the base model from the Hugging Face Hub; without it MS-SWIFT uses',
+        '[ModelScope](https://modelscope.cn). If the Hub is slow or unreachable, for example from',
+        'mainland China, set `--use_hf false` and replace the `--model` value with the id shown on',
+        'ModelScope, which can differ from the Hugging Face id.',
       ].join('\n');
     case 'unsloth':
       return [

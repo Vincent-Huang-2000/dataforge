@@ -715,6 +715,15 @@ describe('ms-swift', () => {
     }
   });
 
+  it('downloads the Hugging Face model id from Hugging Face and mentions ModelScope', () => {
+    for (const type of DATASET_TYPES) {
+      const readme = fileContent(bundleFor('ms-swift', type), 'README.md');
+      const command = readme.split('```').find((block) => block.includes('--model '));
+      expect(command, type).toContain(`--model ${QWEN.hfId} \\\n  --use_hf true \\\n`);
+      expect(readme, type).toContain('https://modelscope.cn');
+    }
+  });
+
   it('installs math_verify only for RL, whose accuracy reward needs it', () => {
     for (const type of DATASET_TYPES) {
       const readme = fileContent(bundleFor('ms-swift', type), 'README.md');

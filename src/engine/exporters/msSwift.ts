@@ -85,7 +85,9 @@ export function buildMsSwiftRows(
 
 /**
  * The `swift` CLI command matching the exported dataset type, rendered into
- * the README's MS-SWIFT section.
+ * the README's MS-SWIFT section. The registry holds Hugging Face ids, while
+ * swift downloads from ModelScope unless told otherwise, and some of these ids
+ * do not exist there — hence `--use_hf true`.
  */
 export function buildMsSwiftCommand(ctx: RenderContext, trainFile: string): string {
   const { options, model } = ctx;
@@ -93,6 +95,7 @@ export function buildMsSwiftCommand(ctx: RenderContext, trainFile: string): stri
   const maxLength = model?.recommendedSeqLen ?? 4096;
   const common = [
     `  --model ${modelId}`,
+    '  --use_hf true',
     `  --dataset ${trainFile}`,
     '  --tuner_type lora',
     '  --lora_rank 32',
