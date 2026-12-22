@@ -218,6 +218,17 @@ function frameworkSection(
         '',
         `The generated \`train.py\` runs ${trlTrainerName(options.datasetType)} with a peft LoRA`,
         'adapter over the exported JSONL.',
+        '',
+        '### On Windows',
+        '',
+        'The commands above install a CPU-only PyTorch on Windows, and the script needs a GPU.',
+        'Install a CUDA build first, with the command from',
+        '<https://pytorch.org/get-started/locally/>.',
+        '',
+        'Then turn off the prebuilt kernels that transformers loads on a GPU. They need `triton`,',
+        'which has no Windows release. In PowerShell:',
+        '',
+        codeBlock('powershell', ['$env:USE_HUB_KERNELS = "0"', 'python train.py'].join('\n')),
       ].join('\n');
     case 'llama-factory':
       return [

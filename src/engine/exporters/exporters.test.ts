@@ -565,6 +565,15 @@ describe('trl', () => {
       );
     }
   });
+
+  it('explains the extra Windows setup in the README of TRL bundles only', () => {
+    for (const type of DATASET_TYPES) {
+      const readme = fileContent(bundleFor('trl', type), 'README.md');
+      expect(readme, type).toContain('https://pytorch.org/get-started/locally/');
+      expect(readme, type).toContain('$env:USE_HUB_KERNELS = "0"');
+    }
+    expect(fileContent(bundleFor('axolotl', 'sft'), 'README.md')).not.toContain('On Windows');
+  });
 });
 
 // ---------------------------------------------------------------------------
