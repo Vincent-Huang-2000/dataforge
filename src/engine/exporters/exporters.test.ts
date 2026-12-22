@@ -658,6 +658,12 @@ describe('unsloth', () => {
     expect(script).toContain('SFTTrainer');
     expect(fileContent(bundleFor('unsloth', 'rl'), 'train.py')).toContain('GRPOTrainer');
   });
+
+  it('imports the KTO trainer from top-level trl, since Unsloth 2026.6 caps TRL at 0.24', () => {
+    const script = fileContent(bundleFor('unsloth', 'kto'), 'train.py');
+    expect(script).toContain('from trl import KTOConfig, KTOTrainer');
+    expect(script).not.toContain('trl.experimental');
+  });
 });
 
 // ---------------------------------------------------------------------------

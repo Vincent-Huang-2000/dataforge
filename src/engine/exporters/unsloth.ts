@@ -103,8 +103,9 @@ ${argLines(['max_length=MAX_SEQ_LENGTH', 'beta=0.1'])}
       };
     case 'kto':
       return {
-        imports:
-          '# KTOTrainer ships from trl.experimental.kto as of TRL 1.5.\nfrom trl.experimental.kto import KTOConfig, KTOTrainer',
+        // Unsloth 2026.6 caps TRL at 0.24, which has no trl.experimental.kto;
+        // the top-level import works there and in current TRL releases.
+        imports: 'from trl import KTOConfig, KTOTrainer',
         body: `
 trainer = KTOTrainer(
     model=model,
