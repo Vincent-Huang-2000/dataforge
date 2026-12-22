@@ -1,6 +1,6 @@
 /**
- * Registry freshness check. Runs monthly in CI (registry-check.yml) and
- * prints a markdown report:
+ * Registry freshness check. Run manually (it is not part of CI); prints a
+ * markdown report:
  *
  *  1. Every hfId in src/engine/registry.ts is verified against the
  *     Hugging Face Hub API (catches deletions, renames, gating changes).

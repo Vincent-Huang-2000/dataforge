@@ -85,19 +85,17 @@ Open http://localhost:5173.
 Other commands:
 
 ```bash
-pnpm test        # run the test suite (557 tests)
+pnpm test        # run the test suite
 pnpm typecheck   # strict TypeScript check
 pnpm build       # production build to dist/
 ```
 
 ## Staying current
 
-The AI landscape moves monthly. DataForge keeps up in four layers:
+The AI landscape moves monthly. DataForge keeps up in two ways:
 
 1. **Provider model lists are live.** The model dropdown for OpenAI, Anthropic, Gemini, OpenRouter, Groq and Ollama is fetched from the provider at runtime, never hardcoded. New API models appear the day they ship.
-2. **A monthly freshness report.** A scheduled workflow checks every model in the registry against the Hugging Face Hub, lists trending models worth adding, and compares the exporter docs against the latest Axolotl, TRL, LLaMA-Factory, MS-SWIFT and Unsloth releases on PyPI. The result lands as a GitHub issue. Run it yourself anytime: `node scripts/check-registry.mjs`
-3. **Optional: Claude maintains the registry.** Add an `ANTHROPIC_API_KEY` secret to the repo and a second monthly workflow has Claude read the report, research the model cards, update the registry and open a pull request for review. No secret, no run.
-4. **Dependabot** keeps npm packages and workflow actions patched weekly.
+2. **A registry freshness report, run by hand.** `node scripts/check-registry.mjs` checks every model in the registry against the Hugging Face Hub, lists trending models worth adding, and compares the exporter docs against the latest Axolotl, TRL, LLaMA-Factory, MS-SWIFT and Unsloth releases on PyPI. It prints a markdown report and needs no API key. Nothing runs it on a schedule, so run it before changing the registry or the exporters.
 
 ## Privacy
 
