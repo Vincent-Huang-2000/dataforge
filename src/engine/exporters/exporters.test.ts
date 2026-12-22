@@ -728,11 +728,45 @@ describe('ms-swift', () => {
 // ---------------------------------------------------------------------------
 
 describe('unsloth', () => {
-  it('emits the same data rows as TRL', () => {
+  it('emits the TRL data rows, with tools as a JSON string', () => {
     for (const type of DATASET_TYPES) {
-      expect(fileContent(bundleFor('unsloth', type), 'data/train.jsonl')).toBe(
-        fileContent(bundleFor('trl', type), 'data/train.jsonl'),
-      );
+      const decoded = rows(bundleFor('unsloth', type)).map((row) => {
+        if (!('tools' in row)) return row;
+        expect(typeof row['tools'], type).toBe('string');
+        return { ...row, tools: JSON.parse(row['tools']) as Row[] };
+      });
+      expect(decoded, type).toEqual(rows(bundleFor('trl', type)));
+    }
+  });
+
+  it('keeps every tool schema exact when parameters differ between rows', () => {
+    const parameters = [
+      { type: 'object', properties: { city: { type: 'string', default: null } } },
+      { type: 'object', properties: { limit: { enum: [1, 'all', null] } }, required: ['limit'] },
+    ];
+    const [plain, withTools] = sftExamples();
+    const bundle = buildExportBundle(
+      [
+        plain!,
+        ...parameters.map((p) => ({ ...withTools!, tools: [{ name: 'f', parameters: p }] })),
+      ],
+      makeOptions({ framework: 'unsloth' }),
+      QWEN,
+    );
+    const [first, ...rest] = rows(bundle);
+    expect(first).not.toHaveProperty('tools');
+    expect(rest.map((row) => JSON.parse(row['tools']) as Row[])).toEqual(
+      parameters.map((p) => [{ type: 'function', function: { name: 'f', parameters: p } }]),
+    );
+  });
+
+  it('passes each row its tools when rendering the chat template', () => {
+    const script = fileContent(bundleFor('unsloth', 'sft'), 'train.py');
+    expect(script).toMatch(/^import json$/m);
+    expect(script).toContain('tools = example.get("tools")');
+    expect(script).toContain('tools=json.loads(tools) if tools else None,');
+    for (const type of DATASET_TYPES.filter((t) => t !== 'sft')) {
+      expect(fileContent(bundleFor('unsloth', type), 'train.py'), type).not.toContain('json.loads');
     }
   });
 

@@ -28,14 +28,19 @@ const MODEL_PLACEHOLDER = 'REPLACE_WITH_BASE_MODEL';
 export const UNSLOTH_INSTALL_COMMAND = 'pip install "unsloth==2026.12.*" "transformers>=5.2"';
 
 /**
- * Dataset rows for Unsloth — identical to the TRL 1.20 column taxonomy
- * (Unsloth's trainers are TRL trainers under the hood).
+ * Dataset rows for Unsloth — the TRL 1.20 column taxonomy (Unsloth's trainers
+ * are TRL trainers under the hood), except that `tools` travels as a JSON
+ * string. `load_dataset("json")` can merge the parameter schemas of all rows
+ * into one struct and fill the gaps with nulls, which the chat template would
+ * then print into the prompt. A string column reaches `to_text` unchanged.
  */
 export function buildUnslothRows(
   examples: Example[],
   ctx: RenderContext,
 ): Record<string, unknown>[] {
-  return buildTrlRows(examples, ctx);
+  return buildTrlRows(examples, ctx).map((row) =>
+    row['tools'] === undefined ? row : { ...row, tools: JSON.stringify(row['tools']) },
+  );
 }
 
 /** Python list literal of module names. */
@@ -53,6 +58,8 @@ export const PRETRAIN_MODULES_TO_SAVE: string[] = ['embed_tokens', 'lm_head'];
 
 /** Trainer-specific sections of the Unsloth script. */
 function trainerSection(ctx: RenderContext): {
+  /** Standard-library import lines, placed above the third-party ones. */
+  stdlibImports?: string;
   imports: string;
   body: string;
   modulesToSave?: string[];
@@ -76,10 +83,18 @@ function trainerSection(ctx: RenderContext): {
   switch (ctx.options.datasetType) {
     case 'sft':
       return {
+        stdlibImports: 'import json',
         imports: 'from trl import SFTConfig, SFTTrainer',
         body: `
 def to_text(example):
-    return {"text": tokenizer.apply_chat_template(example["messages"], tokenize=False)}
+    # "tools" is a JSON string; it is null or absent when a row has no tools.
+    tools = example.get("tools")
+    text = tokenizer.apply_chat_template(
+        example["messages"],
+        tools=json.loads(tools) if tools else None,
+        tokenize=False,
+    )
+    return {"text": text}
 
 
 dataset = dataset.map(to_text)
@@ -185,6 +200,7 @@ export function buildUnslothScript(ctx: RenderContext, dataFiles: SplitFileMap):
   const maxSeqLen = model?.recommendedSeqLen ?? 4096;
   const trainFile = dataFiles.train ?? 'data/train.jsonl';
   const section = trainerSection(ctx);
+  const stdlibImports = section.stdlibImports === undefined ? '' : `${section.stdlibImports}\n\n`;
   const modulesToSave =
     section.modulesToSave === undefined
       ? ''
@@ -199,7 +215,7 @@ Run:
     python train.py
 """
 
-from unsloth import FastLanguageModel
+${stdlibImports}from unsloth import FastLanguageModel
 from datasets import load_dataset
 ${section.imports}
 
