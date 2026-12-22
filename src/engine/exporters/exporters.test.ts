@@ -399,17 +399,76 @@ describe('axolotl', () => {
     expect(config['chat_template']).toBe('tokenizer_default');
   });
 
-  it('maps dataset types to rl stages with the right user_defined fields', () => {
+  it('maps dataset types to rl stages with user-defined field mappings', () => {
     const dpo = parseYaml(fileContent(bundleFor('axolotl', 'preference'), 'axolotl.yaml')) as Row;
     expect(dpo['rl']).toBe('dpo');
-    expect(dpo['datasets'][0]['field_chosen']).toBe('chosen');
+    expect(dpo['datasets'][0]['type']).toEqual({
+      field_prompt: 'prompt',
+      field_chosen: 'chosen',
+      field_rejected: 'rejected',
+    });
 
     const kto = parseYaml(fileContent(bundleFor('axolotl', 'kto'), 'axolotl.yaml')) as Row;
     expect(kto['rl']).toBe('kto');
-    expect(kto['datasets'][0]['field_label']).toBe('label');
+    expect(kto['datasets'][0]['type']).toEqual({
+      field_prompt: 'prompt',
+      field_completion: 'completion',
+      field_label: 'label',
+    });
 
     const grpo = parseYaml(fileContent(bundleFor('axolotl', 'rl'), 'axolotl.yaml')) as Row;
     expect(grpo['rl']).toBe('grpo');
+    expect(grpo['datasets'][0]).toEqual({ path: './data/train.jsonl', split: 'train' });
+  });
+
+  it('uses current attention and checkpointing keys for every dataset type', () => {
+    for (const type of DATASET_TYPES) {
+      const config = parseYaml(fileContent(bundleFor('axolotl', type), 'axolotl.yaml')) as Row;
+      expect(config['attn_implementation'], type).toBe('flash_attention_2');
+      expect(config['activation_checkpointing'], type).toBe(true);
+      expect(config, type).not.toHaveProperty('flash_attention');
+      expect(config, type).not.toHaveProperty('gradient_checkpointing');
+      expect(config, type).not.toHaveProperty('gemma4_hybrid_attn_impl');
+    }
+  });
+
+  it('leaves attention unset and packing off for models that refuse flash attention', () => {
+    for (const id of [
+      'gemma-3-4b',
+      'gemma-3-12b',
+      'gemma-3-27b',
+      'llama-4-scout',
+      'llama-4-maverick',
+      'deepseek-v3.2',
+      'deepseek-v4-flash',
+      'deepseek-v4-pro',
+      'glm-5',
+      'glm-5.1',
+    ]) {
+      for (const type of ['sft', 'pretrain'] as const) {
+        const bundle = bundleFor('axolotl', type, {}, mustModel(id));
+        const config = parseYaml(fileContent(bundle, 'axolotl.yaml')) as Row;
+        expect(config, id).not.toHaveProperty('attn_implementation');
+        expect(config['sample_packing'], id).toBe(false);
+      }
+    }
+    // Text-only Gemma 3 and other DeepSeek / GLM models do support it.
+    for (const id of ['gemma-3-1b', 'deepseek-v3-0324', 'glm-4.7']) {
+      const bundle = bundleFor('axolotl', 'sft', {}, mustModel(id));
+      const config = parseYaml(fileContent(bundle, 'axolotl.yaml')) as Row;
+      expect(config['attn_implementation'], id).toBe('flash_attention_2');
+      expect(config['sample_packing'], id).toBe(true);
+    }
+  });
+
+  it('turns on hybrid attention for Gemma 4', () => {
+    for (const id of ['gemma-4-e2b', 'gemma-4-12b', 'gemma-4-31b']) {
+      const bundle = bundleFor('axolotl', 'sft', {}, mustModel(id));
+      const config = parseYaml(fileContent(bundle, 'axolotl.yaml')) as Row;
+      expect(config['attn_implementation'], id).toBe('flash_attention_2');
+      expect(config['gemma4_hybrid_attn_impl'], id).toBe(true);
+      expect(config['sample_packing'], id).toBe(true);
+    }
   });
 
   it('flattens preference / kto / rl rows to text columns', () => {
@@ -477,23 +536,43 @@ describe('trl', () => {
     expect(sft).toContain(`MODEL_ID = "${QWEN.hfId}"`);
     expect(sft).toContain('SFTTrainer');
     expect(fileContent(bundleFor('trl', 'preference'), 'train.py')).toContain('DPOTrainer');
-    expect(fileContent(bundleFor('trl', 'kto'), 'train.py')).toContain('trl.experimental.kto');
+    const kto = fileContent(bundleFor('trl', 'kto'), 'train.py');
+    expect(kto).toContain('from trl import KTOConfig, KTOTrainer');
+    expect(kto).not.toContain('trl.experimental');
     const rl = fileContent(bundleFor('trl', 'rl'), 'train.py');
     expect(rl).toContain('GRPOTrainer');
     expect(rl).toContain('reward_exact_answer');
   });
 
-  it('caps transformers below 5.15, which removed warmup_ratio, in every install command', () => {
+  it('passes the warmup ratio as fractional warmup_steps and requires transformers 5.2+', () => {
     for (const type of ['sft', 'preference', 'kto', 'rl', 'pretrain'] as const) {
       const bundle = bundleFor('trl', type);
       const script = fileContent(bundle, 'train.py');
-      expect(script, type).toContain('warmup_ratio=0.1');
+      expect(script, type).toContain('warmup_steps=0.1');
+      expect(script, type).not.toContain('warmup_ratio');
       for (const content of [script, fileContent(bundle, 'README.md')]) {
         const install = content.split('\n').find((line) => line.includes('pip install'));
-        expect(install, type).toContain('"trl==1.5.1"');
-        expect(install, type).toContain('"transformers<5.15"');
+        expect(install, type).toContain('"trl==1.20.0"');
+        expect(install, type).toContain('"transformers>=5.2"');
       }
     }
+  });
+
+  it('leaves out gradient_checkpointing, which TRL turns on by default', () => {
+    for (const type of DATASET_TYPES) {
+      expect(fileContent(bundleFor('trl', type), 'train.py'), type).not.toContain(
+        'gradient_checkpointing',
+      );
+    }
+  });
+
+  it('explains the extra Windows setup in the README of TRL bundles only', () => {
+    for (const type of DATASET_TYPES) {
+      const readme = fileContent(bundleFor('trl', type), 'README.md');
+      expect(readme, type).toContain('https://pytorch.org/get-started/locally/');
+      expect(readme, type).toContain('$env:USE_HUB_KERNELS = "0"');
+    }
+    expect(fileContent(bundleFor('axolotl', 'sft'), 'README.md')).not.toContain('On Windows');
   });
 });
 
@@ -636,6 +715,30 @@ describe('ms-swift', () => {
     expect(typeof row['tools']).toBe('string');
     expect((JSON.parse(row['tools']) as Row[])[0]!['name']).toBe('get_weather');
   });
+
+  it('selects LoRA with --tuner_type, since swift rejects unknown arguments', () => {
+    for (const type of DATASET_TYPES) {
+      const readme = fileContent(bundleFor('ms-swift', type), 'README.md');
+      expect(readme, type).toContain('--tuner_type lora');
+      expect(readme, type).not.toContain('--train_type');
+    }
+  });
+
+  it('downloads the Hugging Face model id from Hugging Face and mentions ModelScope', () => {
+    for (const type of DATASET_TYPES) {
+      const readme = fileContent(bundleFor('ms-swift', type), 'README.md');
+      const command = readme.split('```').find((block) => block.includes('--model '));
+      expect(command, type).toContain(`--model ${QWEN.hfId} \\\n  --use_hf true \\\n`);
+      expect(readme, type).toContain('https://modelscope.cn');
+    }
+  });
+
+  it('installs math_verify only for RL, whose accuracy reward needs it', () => {
+    for (const type of DATASET_TYPES) {
+      const readme = fileContent(bundleFor('ms-swift', type), 'README.md');
+      expect(readme.includes('math_verify'), type).toBe(type === 'rl');
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -643,11 +746,46 @@ describe('ms-swift', () => {
 // ---------------------------------------------------------------------------
 
 describe('unsloth', () => {
-  it('emits the same data rows as TRL', () => {
+  it('emits the TRL data rows, with SFT tools as a JSON string', () => {
     for (const type of DATASET_TYPES) {
-      expect(fileContent(bundleFor('unsloth', type), 'data/train.jsonl')).toBe(
-        fileContent(bundleFor('trl', type), 'data/train.jsonl'),
-      );
+      const unsloth = rows(bundleFor('unsloth', type));
+      if (type === 'sft') {
+        const row = unsloth[1]!;
+        expect(typeof row['tools']).toBe('string');
+        row['tools'] = JSON.parse(row['tools']) as Row[];
+      }
+      expect(unsloth, type).toEqual(rows(bundleFor('trl', type)));
+    }
+  });
+
+  it('keeps every tool schema exact when parameters differ between rows', () => {
+    const parameters = [
+      { type: 'object', properties: { city: { type: 'string', default: null } } },
+      { type: 'object', properties: { limit: { enum: [1, 'all', null] } }, required: ['limit'] },
+    ];
+    const [plain, withTools] = sftExamples();
+    const bundle = buildExportBundle(
+      [
+        plain!,
+        ...parameters.map((p) => ({ ...withTools!, tools: [{ name: 'f', parameters: p }] })),
+      ],
+      makeOptions({ framework: 'unsloth' }),
+      QWEN,
+    );
+    const [first, ...rest] = rows(bundle);
+    expect(first).not.toHaveProperty('tools');
+    expect(rest.map((row) => JSON.parse(row['tools']) as Row[])).toEqual(
+      parameters.map((p) => [{ type: 'function', function: { name: 'f', parameters: p } }]),
+    );
+  });
+
+  it('passes each row its tools when rendering the chat template', () => {
+    const script = fileContent(bundleFor('unsloth', 'sft'), 'train.py');
+    expect(script).toMatch(/^import json$/m);
+    expect(script).toContain('tools = example.get("tools")');
+    expect(script).toContain('tools=json.loads(tools) if tools else None,');
+    for (const type of DATASET_TYPES.filter((t) => t !== 'sft')) {
+      expect(fileContent(bundleFor('unsloth', type), 'train.py'), type).not.toContain('json.loads');
     }
   });
 
@@ -659,10 +797,26 @@ describe('unsloth', () => {
     expect(fileContent(bundleFor('unsloth', 'rl'), 'train.py')).toContain('GRPOTrainer');
   });
 
-  it('imports the KTO trainer from top-level trl, since Unsloth 2026.6 caps TRL at 0.24', () => {
+  it('imports the KTO trainer from top-level trl', () => {
     const script = fileContent(bundleFor('unsloth', 'kto'), 'train.py');
     expect(script).toContain('from trl import KTOConfig, KTOTrainer');
     expect(script).not.toContain('trl.experimental');
+  });
+
+  it('passes the warmup ratio as fractional warmup_steps and requires transformers 5.2+', () => {
+    for (const type of DATASET_TYPES) {
+      const bundle = bundleFor('unsloth', type);
+      const script = fileContent(bundle, 'train.py');
+      expect(script, type).toContain('warmup_steps=0.1');
+      expect(script, type).not.toContain('warmup_ratio');
+      for (const content of [script, fileContent(bundle, 'README.md')]) {
+        const install = content.split('\n').find((line) => line.includes('pip install'));
+        expect(install, type).toContain('"unsloth==2026.12.*"');
+        expect(install, type).toContain('"transformers>=5.2"');
+        // KTOTrainer reads the tools column from TRL 1.8.
+        expect(install, type).toContain('"trl>=1.8"');
+      }
+    }
   });
 });
 
@@ -851,9 +1005,12 @@ describe('pretrain', () => {
     expect(script).toContain('UnslothTrainer');
     expect(script).toContain('embedding_learning_rate=5e-6');
     expect(script).toContain('learning_rate=5e-5');
-    expect(script).toContain('"embed_tokens", "lm_head"');
+    expect(script).toContain('modules_to_save=["embed_tokens", "lm_head"],');
+    // TRL rejects LoRA on lm_head, so neither module may be a LoRA target.
+    const targets = script.split('\n').find((line) => line.includes('target_modules='));
+    expect(targets).toContain('"down_proj"]');
     expect(script).toContain('EOS_TOKEN');
-    // Other dataset types keep the plain projection targets.
+    // Other dataset types train the LoRA projections only.
     expect(fileContent(bundleFor('unsloth', 'sft'), 'train.py')).not.toContain('embed_tokens');
   });
 
@@ -1052,6 +1209,34 @@ function expectedAfterRoundTrip(
 }
 
 describe('export → import round trip', () => {
+  it('keeps preference and KTO tool definitions for TRL and Unsloth', async () => {
+    const tools = sftExamples()[1]!.tools!;
+    for (const framework of ['trl', 'unsloth'] as const) {
+      for (const type of ['preference', 'kto'] as const) {
+        const label = `${framework} × ${type}`;
+        const [example] = examplesFor(type);
+        const bundle = buildExportBundle(
+          [{ ...example!, tools }, example!],
+          makeOptions({ framework, datasetType: type }),
+          QWEN,
+        );
+        const [withTools, plain] = rows(bundle);
+        expect(JSON.parse(withTools!['tools']), label).toEqual([
+          { type: 'function', function: tools[0] },
+        ]);
+        expect(plain, label).not.toHaveProperty('tools');
+        const { examples: imported } = await reimport(bundle);
+        expect(
+          imported.map((ex) => [ex.type, ex.tools]),
+          label,
+        ).toEqual([
+          [type, tools],
+          [type, undefined],
+        ]);
+      }
+    }
+  });
+
   for (const [framework, types] of SUPPORTED) {
     for (const type of types) {
       it(`${framework} × ${type}: re-imports the exported examples`, async () => {
@@ -1117,12 +1302,12 @@ describe('readme', () => {
   it('pins the documented framework versions and commands', () => {
     const cases: [FrameworkId, DatasetType, string[]][] = [
       ['jsonl', 'sft', ['load_dataset', 'data/train.jsonl']],
-      ['axolotl', 'sft', ['Axolotl 0.17', 'axolotl train axolotl.yaml']],
-      ['trl', 'sft', ['trl==1.5.1', 'python train.py', 'SFTTrainer']],
+      ['axolotl', 'sft', ['Axolotl 0.22', 'axolotl==0.22.*', 'axolotl train axolotl.yaml']],
+      ['trl', 'sft', ['TRL 1.20', 'trl==1.20.0', 'python train.py', 'SFTTrainer']],
       ['llama-factory', 'sft', ['LLaMA-Factory 0.9.5', 'llamafactory-cli train llamafactory.yaml']],
-      ['ms-swift', 'sft', ['ms-swift==4.3', 'swift sft', `--model ${QWEN.hfId}`]],
+      ['ms-swift', 'sft', ['MS-SWIFT 4.6', 'ms-swift==4.6.*', 'swift sft', `--model ${QWEN.hfId}`]],
       ['ms-swift', 'preference', ['swift rlhf --rlhf_type dpo']],
-      ['unsloth', 'sft', ['unsloth==2026.6', 'python train.py']],
+      ['unsloth', 'sft', ['Unsloth 2026.12', 'unsloth==2026.12.*', 'python train.py']],
       ['openai-ft', 'sft', ['files.create', 'fine_tuning.jobs.create', 'purpose="fine-tune"']],
       ['openai-ft', 'preference', ['"type": "dpo"']],
       ['alpaca', 'sft', ['Alpaca']],

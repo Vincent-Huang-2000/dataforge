@@ -2,8 +2,8 @@
  * DataForge V2 — per-framework README generation for export bundles.
  *
  * Every bundle ships a `README.md` with install + train instructions pinned to
- * the framework versions the configs were generated for (Axolotl 0.17,
- * TRL 1.5.1, LLaMA-Factory 0.9.5, MS-SWIFT 4.3, Unsloth 2026.6, OpenAI
+ * the framework versions the configs were generated for (Axolotl 0.22,
+ * TRL 1.20, LLaMA-Factory 0.9.5, MS-SWIFT 4.6, Unsloth 2026.12, OpenAI
  * fine-tuning API), the dataset stats, and DataForge provenance.
  *
  * Runtime-environment agnostic: no DOM, no React.
@@ -14,15 +14,16 @@ import { SPLITS } from '@/engine/types';
 import type { RenderContext } from './jsonl';
 import { buildMsSwiftCommand } from './msSwift';
 import { TRL_INSTALL_COMMAND } from './trl';
+import { UNSLOTH_INSTALL_COMMAND } from './unsloth';
 
 /** Human-readable framework label (with the pinned version where relevant). */
 export const FRAMEWORK_LABELS: Record<FrameworkId, string> = {
   jsonl: 'OpenAI messages JSONL',
-  axolotl: 'Axolotl 0.17',
-  trl: 'TRL 1.5.1',
+  axolotl: 'Axolotl 0.22',
+  trl: 'TRL 1.20',
   'llama-factory': 'LLaMA-Factory 0.9.5',
-  'ms-swift': 'MS-SWIFT 4.3',
-  unsloth: 'Unsloth 2026.6',
+  'ms-swift': 'MS-SWIFT 4.6',
+  unsloth: 'Unsloth 2026.12',
   'openai-ft': 'OpenAI fine-tuning API',
   alpaca: 'Alpaca (legacy)',
   sharegpt: 'ShareGPT (legacy)',
@@ -107,7 +108,7 @@ function trlTrainerName(type: DatasetType): string {
     case 'preference':
       return 'DPOTrainer';
     case 'kto':
-      return 'KTOTrainer (from `trl.experimental.kto` as of TRL 1.5)';
+      return 'KTOTrainer';
     case 'rl':
       return 'GRPOTrainer';
     case 'pretrain':
@@ -188,16 +189,20 @@ function frameworkSection(
       ].join('\n');
     case 'axolotl':
       return [
-        '## Train with Axolotl 0.17',
+        '## Train with Axolotl 0.22',
         '',
         codeBlock(
           'bash',
           [
-            'pip install "axolotl[flash-attn]==0.17.*"',
+            'pip install "axolotl==0.22.*"',
             'axolotl preprocess axolotl.yaml   # optional: tokenize + cache ahead of time',
             'axolotl train axolotl.yaml',
           ].join('\n'),
         ),
+        '',
+        'Axolotl 0.22 needs Python 3.12 or newer; install PyTorch before it. If the config sets',
+        '`attn_implementation: flash_attention_2` and the `flash-attn` package is not installed,',
+        'the first run downloads a prebuilt kernel from the Hugging Face Hub.',
         '',
         'The generated `axolotl.yaml` uses QLoRA defaults (4-bit, r=32, α=64). Adjust',
         '`micro_batch_size` / `gradient_accumulation_steps` for your GPU before training.' +
@@ -207,12 +212,23 @@ function frameworkSection(
       ].join('\n');
     case 'trl':
       return [
-        '## Train with TRL 1.5.1',
+        '## Train with TRL 1.20',
         '',
         codeBlock('bash', [TRL_INSTALL_COMMAND, 'python train.py'].join('\n')),
         '',
         `The generated \`train.py\` runs ${trlTrainerName(options.datasetType)} with a peft LoRA`,
         'adapter over the exported JSONL.',
+        '',
+        '### On Windows',
+        '',
+        'The commands above install a CPU-only PyTorch on Windows, and the script needs a GPU.',
+        'Install a CUDA build first, with the command from',
+        '<https://pytorch.org/get-started/locally/>.',
+        '',
+        'Then turn off the prebuilt kernels that transformers loads on a GPU. They need `triton`,',
+        'which has no Windows release. In PowerShell:',
+        '',
+        codeBlock('powershell', ['$env:USE_HUB_KERNELS = "0"', 'python train.py'].join('\n')),
       ].join('\n');
     case 'llama-factory':
       return [
@@ -230,24 +246,33 @@ function frameworkSection(
       ].join('\n');
     case 'ms-swift':
       return [
-        '## Train with MS-SWIFT 4.3',
+        '## Train with MS-SWIFT 4.6',
         '',
-        codeBlock('bash', 'pip install "ms-swift==4.3.*"'),
+        // The `accuracy` reward needs math_verify, which ms-swift does not install.
+        codeBlock(
+          'bash',
+          `pip install "ms-swift==4.6.*"${options.datasetType === 'rl' ? ' math_verify' : ''}`,
+        ),
         '',
         codeBlock(
           'bash',
           buildMsSwiftCommand({ options, model } satisfies RenderContext, 'data/train.jsonl'),
         ),
+        '',
+        '`--use_hf true` downloads the base model from the Hugging Face Hub; without it MS-SWIFT uses',
+        '[ModelScope](https://modelscope.cn). If the Hub is slow or unreachable, for example from',
+        'mainland China, set `--use_hf false` and replace the `--model` value with the id shown on',
+        'ModelScope, which can differ from the Hugging Face id.',
       ].join('\n');
     case 'unsloth':
       return [
-        '## Train with Unsloth 2026.6',
+        '## Train with Unsloth 2026.12',
         '',
-        codeBlock('bash', ['pip install "unsloth==2026.6.*"', 'python train.py'].join('\n')),
+        codeBlock('bash', [UNSLOTH_INSTALL_COMMAND, 'python train.py'].join('\n')),
         '',
         'The generated `train.py` loads the base model 4-bit via `FastLanguageModel`,',
         options.datasetType === 'pretrain'
-          ? 'attaches LoRA adapters (including `embed_tokens` / `lm_head`), appends EOS to each\ndocument and runs `UnslothTrainer` continued pretraining with a separate embedding learning rate.'
+          ? 'attaches LoRA adapters, trains `embed_tokens` / `lm_head` as full weights (which needs more\nGPU memory), appends EOS to each document and runs `UnslothTrainer` continued pretraining\nwith a separate embedding learning rate.'
           : 'attaches LoRA adapters, and runs the TRL trainer matching this dataset type.',
       ].join('\n');
     case 'openai-ft':

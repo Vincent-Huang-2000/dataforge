@@ -49,11 +49,11 @@ Reasoning traces and tool calls are kept as separate fields, not baked into text
 | Target | What you get |
 |---|---|
 | JSONL | OpenAI messages format, works with every modern trainer |
-| Axolotl 0.17 | YAML config + dataset |
-| TRL 1.5 | Column-typed JSONL + train.py |
+| Axolotl 0.22 | YAML config + dataset |
+| TRL 1.20 | Column-typed JSONL + train.py |
 | LLaMA-Factory 0.9.5 | dataset_info.json + data file |
-| MS-SWIFT 4.3 | Swift-dialect JSONL + CLI command |
-| Unsloth | Ready-to-run Python script |
+| MS-SWIFT 4.6 | Swift-dialect JSONL + CLI command |
+| Unsloth 2026.12 | Ready-to-run Python script |
 | OpenAI fine-tuning | Upload-ready SFT or DPO files |
 
 Each export is a ZIP with the dataset, a config tuned to your target model, and a short README.

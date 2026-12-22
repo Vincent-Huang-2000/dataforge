@@ -1,12 +1,12 @@
 /**
- * DataForge V2 — Unsloth 2026.6 exporter.
+ * DataForge V2 — Unsloth 2026.12 exporter.
  *
  * Emits TRL-taxonomy JSONL (Unsloth wraps the TRL trainers) plus a notebook
  * style `train.py`: `FastLanguageModel.from_pretrained(..., load_in_4bit=True)`,
  * `get_peft_model` LoRA, chat-template application and the trainer matching
  * the dataset type (SFTTrainer, DPOTrainer for preference, KTOTrainer /
  * GRPOTrainer for KTO / RL, UnslothTrainer continued pretraining for
- * pretrain — embeddings + LM head adapted, EOS appended per document).
+ * pretrain — embeddings + LM head trained too, EOS appended per document).
  *
  * Runtime-environment agnostic: no DOM, no React.
  */
@@ -20,37 +20,52 @@ import { LORA_TARGET_MODULES } from './axolotl';
 const MODEL_PLACEHOLDER = 'REPLACE_WITH_BASE_MODEL';
 
 /**
- * Dataset rows for Unsloth — identical to the TRL 1.5 column taxonomy
- * (Unsloth's trainers are TRL trainers under the hood).
+ * Install command for the generated `train.py`, shared by the script header
+ * and the bundle README. The script passes the warmup ratio as a fractional
+ * `warmup_steps`, which transformers reads as a ratio from 5.2; Unsloth
+ * 2026.12 also accepts transformers 4.x, hence the explicit floor. It accepts
+ * old TRL releases too, but KTOTrainer silently ignores the `tools` column
+ * before TRL 1.8.
+ */
+export const UNSLOTH_INSTALL_COMMAND =
+  'pip install "unsloth==2026.12.*" "transformers>=5.2" "trl>=1.8"';
+
+/**
+ * Dataset rows for Unsloth — the TRL 1.20 column taxonomy (Unsloth's trainers
+ * are TRL trainers under the hood), except that SFT `tools` are a JSON string
+ * here too. `load_dataset("json")` can merge the parameter schemas of all rows
+ * into one struct and fill the gaps with nulls, which the chat template would
+ * then print into the prompt. A string column reaches `to_text` unchanged.
  */
 export function buildUnslothRows(
   examples: Example[],
   ctx: RenderContext,
 ): Record<string, unknown>[] {
-  return buildTrlRows(examples, ctx);
+  return buildTrlRows(examples, ctx).map((row) =>
+    Array.isArray(row['tools']) ? { ...row, tools: JSON.stringify(row['tools']) } : row,
+  );
 }
 
-/** Python list literal of the LoRA target modules. */
-function pyTargetModules(modules: string[] = LORA_TARGET_MODULES): string {
+/** Python list literal of module names. */
+function pyModuleList(modules: string[]): string {
   return `[${modules.map((m) => `"${m}"`).join(', ')}]`;
 }
 
 /**
- * Continued-pretraining LoRA targets: the attention+MLP projections plus the
- * embeddings and LM head, so the adapter can absorb new-domain vocabulary
- * (Unsloth's continued-pretraining recipe).
+ * Modules that continued pretraining trains as full weights next to the LoRA
+ * projections, so the model can absorb new-domain vocabulary. Unsloth moves
+ * them here with a warning when they are listed as LoRA targets, and TRL
+ * rejects LoRA on `lm_head`.
  */
-export const PRETRAIN_TARGET_MODULES: string[] = [
-  ...LORA_TARGET_MODULES,
-  'embed_tokens',
-  'lm_head',
-];
+export const PRETRAIN_MODULES_TO_SAVE: string[] = ['embed_tokens', 'lm_head'];
 
 /** Trainer-specific sections of the Unsloth script. */
 function trainerSection(ctx: RenderContext): {
+  /** Standard-library import lines, placed above the third-party ones. */
+  stdlibImports?: string;
   imports: string;
   body: string;
-  targetModules?: string[];
+  modulesToSave?: string[];
 } {
   // Continued pretraining wants a gentler rate than instruction tuning.
   const learningRate = ctx.options.datasetType === 'pretrain' ? '5e-5' : '2e-4';
@@ -60,7 +75,7 @@ function trainerSection(ctx: RenderContext): {
     'num_train_epochs=3',
     `learning_rate=${learningRate}`,
     'lr_scheduler_type="cosine"',
-    'warmup_ratio=0.1',
+    'warmup_steps=0.1',
     'logging_steps=10',
     'optim="adamw_8bit"',
     'output_dir="./outputs"',
@@ -71,10 +86,18 @@ function trainerSection(ctx: RenderContext): {
   switch (ctx.options.datasetType) {
     case 'sft':
       return {
+        stdlibImports: 'import json',
         imports: 'from trl import SFTConfig, SFTTrainer',
         body: `
 def to_text(example):
-    return {"text": tokenizer.apply_chat_template(example["messages"], tokenize=False)}
+    # "tools" is a JSON string; it is null or absent when a row has no tools.
+    tools = example.get("tools")
+    text = tokenizer.apply_chat_template(
+        example["messages"],
+        tools=json.loads(tools) if tools else None,
+        tokenize=False,
+    )
+    return {"text": text}
 
 
 dataset = dataset.map(to_text)
@@ -103,8 +126,6 @@ ${argLines(['max_length=MAX_SEQ_LENGTH', 'beta=0.1'])}
       };
     case 'kto':
       return {
-        // Unsloth 2026.6 caps TRL at 0.24, which has no trl.experimental.kto;
-        // the top-level import works there and in current TRL releases.
         imports: 'from trl import KTOConfig, KTOTrainer',
         body: `
 trainer = KTOTrainer(
@@ -142,7 +163,7 @@ ${argLines(['max_completion_length=MAX_SEQ_LENGTH'])}
     case 'pretrain':
       return {
         imports: 'from unsloth import UnslothTrainer, UnslothTrainingArguments',
-        targetModules: PRETRAIN_TARGET_MODULES,
+        modulesToSave: PRETRAIN_MODULES_TO_SAVE,
         body: `
 EOS_TOKEN = tokenizer.eos_token
 
@@ -182,17 +203,22 @@ export function buildUnslothScript(ctx: RenderContext, dataFiles: SplitFileMap):
   const maxSeqLen = model?.recommendedSeqLen ?? 4096;
   const trainFile = dataFiles.train ?? 'data/train.jsonl';
   const section = trainerSection(ctx);
+  const stdlibImports = section.stdlibImports === undefined ? '' : `${section.stdlibImports}\n\n`;
+  const modulesToSave =
+    section.modulesToSave === undefined
+      ? ''
+      : `\n    modules_to_save=${pyModuleList(section.modulesToSave)},`;
 
-  return `"""Fine-tune ${modelId} with Unsloth 2026.6 — generated by DataForge Studio.
+  return `"""Fine-tune ${modelId} with Unsloth 2026.12 — generated by DataForge Studio.
 
 Install:
-    pip install "unsloth==2026.6.*"
+    ${UNSLOTH_INSTALL_COMMAND}
 
 Run:
     python train.py
 """
 
-from unsloth import FastLanguageModel
+${stdlibImports}from unsloth import FastLanguageModel
 from datasets import load_dataset
 ${section.imports}
 
@@ -209,7 +235,7 @@ model = FastLanguageModel.get_peft_model(
     r=32,
     lora_alpha=64,
     lora_dropout=0.05,
-    target_modules=${pyTargetModules(section.targetModules)},
+    target_modules=${pyModuleList(LORA_TARGET_MODULES)},${modulesToSave}
     bias="none",
     use_gradient_checkpointing="unsloth",
     random_state=42,
