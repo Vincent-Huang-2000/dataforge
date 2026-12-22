@@ -566,6 +566,31 @@ describe('trl', () => {
     }
   });
 
+  it('declares every exported column, so late fields cannot break load_dataset', () => {
+    for (const framework of ['trl', 'unsloth'] as const) {
+      for (const type of DATASET_TYPES) {
+        const bundle = bundleFor(framework, type);
+        const script = fileContent(bundle, 'train.py');
+        const declared = script.match(/^FEATURES = Features\(\n {4}\{\n([\s\S]*?)\n {4}\}/m)?.[1];
+        const columns = [...(declared ?? '').matchAll(/"(\w+)": (.+),/g)];
+        const types = Object.fromEntries(columns.map(([, name, columnType]) => [name, columnType]));
+        expect(script, `${framework} ${type}`).toContain('features=FEATURES)');
+        for (const row of rows(bundle)) {
+          for (const [name, value] of Object.entries(row)) {
+            const expected = Array.isArray(value)
+              ? 'List(Json())'
+              : `Value("${typeof value === 'boolean' ? 'bool' : 'string'}")`;
+            expect(types[name], `${framework} ${type} ${name}`).toBe(expected);
+          }
+        }
+        // Optional, so the fixtures alone may not cover it.
+        expect('tools' in types, type).toBe(['sft', 'preference', 'kto'].includes(type));
+      }
+    }
+    const kto = fileContent(bundleFor('trl', 'kto'), 'train.py');
+    expect(kto).toContain('from datasets import Features, Json, List, Value, load_dataset');
+  });
+
   it('explains the extra Windows setup in the README of TRL bundles only', () => {
     for (const type of DATASET_TYPES) {
       const readme = fileContent(bundleFor('trl', type), 'README.md');
@@ -812,6 +837,7 @@ describe('unsloth', () => {
       for (const content of [script, fileContent(bundle, 'README.md')]) {
         const install = content.split('\n').find((line) => line.includes('pip install'));
         expect(install, type).toContain('"unsloth==2026.12.*"');
+        expect(install, type).toContain('"datasets>=4.7"');
         expect(install, type).toContain('"transformers>=5.2"');
         // KTOTrainer reads the tools column from TRL 1.8.
         expect(install, type).toContain('"trl>=1.8"');

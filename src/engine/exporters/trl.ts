@@ -97,6 +97,53 @@ function pyDataFiles(dataFiles: SplitFileMap): string {
   return `{${entries.join(', ')}}`;
 }
 
+/** `datasets` type of each column written by `buildTrlRows`, per dataset type. */
+const COLUMN_TYPES: Record<DatasetType, Record<string, string>> = {
+  sft: { messages: 'List(Json())', tools: 'List(Json())' },
+  preference: {
+    prompt: 'List(Json())',
+    chosen: 'List(Json())',
+    rejected: 'List(Json())',
+    tools: 'Value("string")',
+  },
+  kto: {
+    prompt: 'List(Json())',
+    completion: 'List(Json())',
+    label: 'Value("bool")',
+    tools: 'Value("string")',
+  },
+  rl: { prompt: 'List(Json())', answer: 'Value("string")' },
+  pretrain: { text: 'Value("string")' },
+};
+
+/**
+ * Python that declares the dataset columns, plus the `datasets` import line it
+ * needs. Without it, `load_dataset("json")` infers the columns from the first
+ * 10 MB of the first split and fails when a field such as `tools` or
+ * `tool_calls` first appears later in the file or only in another split.
+ *
+ * @param overrides Column types that differ from the TRL rows (Unsloth SFT).
+ */
+export function pyDatasetFeatures(
+  type: DatasetType,
+  overrides: Record<string, string> = {},
+): { importLine: string; declaration: string } {
+  const columns = Object.entries({ ...COLUMN_TYPES[type], ...overrides });
+  const names = ['Json', 'List', 'Value'].filter((name) =>
+    columns.some(([, columnType]) => columnType.includes(`${name}(`)),
+  );
+  return {
+    importLine: `from datasets import ${['Features', ...names, 'load_dataset'].join(', ')}`,
+    declaration: `# Declared up front: otherwise loading fails when a field first appears late in
+# the file or only in the validation split.
+FEATURES = Features(
+    {
+${columns.map(([name, columnType]) => `        "${name}": ${columnType},`).join('\n')}
+    }
+)`,
+  };
+}
+
 /** Per-dataset-type trainer wiring. */
 function trainerParts(type: DatasetType): {
   trainerImport: string;
@@ -178,6 +225,7 @@ def reward_exact_answer(completions, answer, **kwargs):
 export function buildTrlScript(ctx: RenderContext, dataFiles: SplitFileMap): string {
   const { options, model } = ctx;
   const parts = trainerParts(options.datasetType);
+  const features = pyDatasetFeatures(options.datasetType);
   const modelId = model?.hfId ?? MODEL_PLACEHOLDER;
   const maxLength = model?.recommendedSeqLen ?? 4096;
   const hasValidation = dataFiles.validation !== undefined;
@@ -213,14 +261,15 @@ Run:
     python train.py
 """
 
-from datasets import load_dataset
+${features.importLine}
 from peft import LoraConfig
 ${parts.trainerImport}
 
 MODEL_ID = "${modelId}"
 MAX_LENGTH = ${maxLength}
 
-dataset = load_dataset("json", data_files=${pyDataFiles(dataFiles)})
+${features.declaration}
+dataset = load_dataset("json", data_files=${pyDataFiles(dataFiles)}, features=FEATURES)
 ${parts.preamble}
 peft_config = LoraConfig(
     r=32,

@@ -13,7 +13,7 @@
 
 import type { Example } from '@/engine/types';
 import type { RenderContext, SplitFileMap } from './jsonl';
-import { buildTrlRows } from './trl';
+import { buildTrlRows, pyDatasetFeatures } from './trl';
 import { LORA_TARGET_MODULES } from './axolotl';
 
 /** Placeholder used when no target model was selected. */
@@ -25,10 +25,11 @@ const MODEL_PLACEHOLDER = 'REPLACE_WITH_BASE_MODEL';
  * `warmup_steps`, which transformers reads as a ratio from 5.2; Unsloth
  * 2026.12 also accepts transformers 4.x, hence the explicit floor. It accepts
  * old TRL releases too, but KTOTrainer silently ignores the `tools` column
- * before TRL 1.8.
+ * before TRL 1.8, and old `datasets` releases, which lack the `Json` column
+ * type before 4.7.
  */
 export const UNSLOTH_INSTALL_COMMAND =
-  'pip install "unsloth==2026.12.*" "transformers>=5.2" "trl>=1.8"';
+  'pip install "unsloth==2026.12.*" "transformers>=5.2" "trl>=1.8" "datasets>=4.7"';
 
 /**
  * Dataset rows for Unsloth — the TRL 1.20 column taxonomy (Unsloth's trainers
@@ -203,6 +204,11 @@ export function buildUnslothScript(ctx: RenderContext, dataFiles: SplitFileMap):
   const maxSeqLen = model?.recommendedSeqLen ?? 4096;
   const trainFile = dataFiles.train ?? 'data/train.jsonl';
   const section = trainerSection(ctx);
+  // SFT tools are a JSON string here, unlike in the TRL rows.
+  const features = pyDatasetFeatures(
+    ctx.options.datasetType,
+    ctx.options.datasetType === 'sft' ? { tools: 'Value("string")' } : {},
+  );
   const stdlibImports = section.stdlibImports === undefined ? '' : `${section.stdlibImports}\n\n`;
   const modulesToSave =
     section.modulesToSave === undefined
@@ -219,7 +225,7 @@ Run:
 """
 
 ${stdlibImports}from unsloth import FastLanguageModel
-from datasets import load_dataset
+${features.importLine}
 ${section.imports}
 
 MAX_SEQ_LENGTH = ${maxSeqLen}
@@ -241,7 +247,8 @@ model = FastLanguageModel.get_peft_model(
     random_state=42,
 )
 
-dataset = load_dataset("json", data_files="${trainFile}", split="train")
+${features.declaration}
+dataset = load_dataset("json", data_files="${trainFile}", split="train", features=FEATURES)
 ${section.body}
 trainer.train()
 model.save_pretrained("./outputs/final")
