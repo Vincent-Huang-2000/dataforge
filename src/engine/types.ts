@@ -341,7 +341,7 @@ export type FrameworkId =
   | 'axolotl' // 0.22: chat_template YAML + JSONL
   | 'trl' // 1.20: column-typed JSONL + python script
   | 'llama-factory' // 0.9.5: dataset_info.json + data file
-  | 'ms-swift' // 4.3: messages JSONL with swift keys
+  | 'ms-swift' // 4.6: messages JSONL with swift keys
   | 'unsloth' // 2026.x: python notebook-style script
   | 'openai-ft' // OpenAI fine-tuning API JSONL (SFT or DPO shape)
   | 'alpaca' // legacy

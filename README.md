@@ -52,7 +52,7 @@ Reasoning traces and tool calls are kept as separate fields, not baked into text
 | Axolotl 0.22 | YAML config + dataset |
 | TRL 1.20 | Column-typed JSONL + train.py |
 | LLaMA-Factory 0.9.5 | dataset_info.json + data file |
-| MS-SWIFT 4.3 | Swift-dialect JSONL + CLI command |
+| MS-SWIFT 4.6 | Swift-dialect JSONL + CLI command |
 | Unsloth | Ready-to-run Python script |
 | OpenAI fine-tuning | Upload-ready SFT or DPO files |
 

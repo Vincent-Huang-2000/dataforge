@@ -60,7 +60,7 @@ const SHIPPED = {
   axolotl: '0.22',
   trl: '1.20',
   llamafactory: '0.9.5',
-  'ms-swift': '4.3',
+  'ms-swift': '4.6',
   unsloth: '2026.6',
 };
 const drift = [];

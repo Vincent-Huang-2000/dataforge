@@ -1,5 +1,5 @@
 /**
- * DataForge V2 — MS-SWIFT 4.3 exporter.
+ * DataForge V2 — MS-SWIFT 4.6 exporter.
  *
  * Emits messages JSONL in the swift dialect: preference rows put the chosen
  * continuation inline in `messages` with the alternative as a flat
@@ -94,7 +94,7 @@ export function buildMsSwiftCommand(ctx: RenderContext, trainFile: string): stri
   const common = [
     `  --model ${modelId}`,
     `  --dataset ${trainFile}`,
-    '  --train_type lora',
+    '  --tuner_type lora',
     '  --lora_rank 32',
     '  --lora_alpha 64',
     `  --max_length ${maxLength}`,

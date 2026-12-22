@@ -706,6 +706,21 @@ describe('ms-swift', () => {
     expect(typeof row['tools']).toBe('string');
     expect((JSON.parse(row['tools']) as Row[])[0]!['name']).toBe('get_weather');
   });
+
+  it('selects LoRA with --tuner_type, since swift rejects unknown arguments', () => {
+    for (const type of DATASET_TYPES) {
+      const readme = fileContent(bundleFor('ms-swift', type), 'README.md');
+      expect(readme, type).toContain('--tuner_type lora');
+      expect(readme, type).not.toContain('--train_type');
+    }
+  });
+
+  it('installs math_verify only for RL, whose accuracy reward needs it', () => {
+    for (const type of DATASET_TYPES) {
+      const readme = fileContent(bundleFor('ms-swift', type), 'README.md');
+      expect(readme.includes('math_verify'), type).toBe(type === 'rl');
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1190,7 +1205,7 @@ describe('readme', () => {
       ['axolotl', 'sft', ['Axolotl 0.22', 'axolotl==0.22.*', 'axolotl train axolotl.yaml']],
       ['trl', 'sft', ['TRL 1.20', 'trl==1.20.0', 'python train.py', 'SFTTrainer']],
       ['llama-factory', 'sft', ['LLaMA-Factory 0.9.5', 'llamafactory-cli train llamafactory.yaml']],
-      ['ms-swift', 'sft', ['ms-swift==4.3', 'swift sft', `--model ${QWEN.hfId}`]],
+      ['ms-swift', 'sft', ['MS-SWIFT 4.6', 'ms-swift==4.6.*', 'swift sft', `--model ${QWEN.hfId}`]],
       ['ms-swift', 'preference', ['swift rlhf --rlhf_type dpo']],
       ['unsloth', 'sft', ['unsloth==2026.6', 'python train.py']],
       ['openai-ft', 'sft', ['files.create', 'fine_tuning.jobs.create', 'purpose="fine-tune"']],

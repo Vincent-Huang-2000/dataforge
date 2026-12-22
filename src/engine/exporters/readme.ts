@@ -3,7 +3,7 @@
  *
  * Every bundle ships a `README.md` with install + train instructions pinned to
  * the framework versions the configs were generated for (Axolotl 0.22,
- * TRL 1.20, LLaMA-Factory 0.9.5, MS-SWIFT 4.3, Unsloth 2026.6, OpenAI
+ * TRL 1.20, LLaMA-Factory 0.9.5, MS-SWIFT 4.6, Unsloth 2026.6, OpenAI
  * fine-tuning API), the dataset stats, and DataForge provenance.
  *
  * Runtime-environment agnostic: no DOM, no React.
@@ -21,7 +21,7 @@ export const FRAMEWORK_LABELS: Record<FrameworkId, string> = {
   axolotl: 'Axolotl 0.22',
   trl: 'TRL 1.20',
   'llama-factory': 'LLaMA-Factory 0.9.5',
-  'ms-swift': 'MS-SWIFT 4.3',
+  'ms-swift': 'MS-SWIFT 4.6',
   unsloth: 'Unsloth 2026.6',
   'openai-ft': 'OpenAI fine-tuning API',
   alpaca: 'Alpaca (legacy)',
@@ -234,9 +234,13 @@ function frameworkSection(
       ].join('\n');
     case 'ms-swift':
       return [
-        '## Train with MS-SWIFT 4.3',
+        '## Train with MS-SWIFT 4.6',
         '',
-        codeBlock('bash', 'pip install "ms-swift==4.3.*"'),
+        // The `accuracy` reward needs math_verify, which ms-swift does not install.
+        codeBlock(
+          'bash',
+          `pip install "ms-swift==4.6.*"${options.datasetType === 'rl' ? ' math_verify' : ''}`,
+        ),
         '',
         codeBlock(
           'bash',

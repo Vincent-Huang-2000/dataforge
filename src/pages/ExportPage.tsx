@@ -63,7 +63,7 @@ const FRAMEWORKS: { id: FrameworkId; name: string; description: string }[] = [
     name: 'LLaMA-Factory',
     description: 'dataset_info.json entry plus data. v0.9.5',
   },
-  { id: 'ms-swift', name: 'MS-SWIFT', description: 'Swift dialect JSONL. v4.3' },
+  { id: 'ms-swift', name: 'MS-SWIFT', description: 'Swift dialect JSONL. v4.6' },
   { id: 'unsloth', name: 'Unsloth', description: 'Ready-to-run Python script. 2026.6' },
   {
     id: 'openai-ft',
