@@ -2,7 +2,7 @@
  * DataForge V2 — per-framework README generation for export bundles.
  *
  * Every bundle ships a `README.md` with install + train instructions pinned to
- * the framework versions the configs were generated for (Axolotl 0.17,
+ * the framework versions the configs were generated for (Axolotl 0.22,
  * TRL 1.20, LLaMA-Factory 0.9.5, MS-SWIFT 4.3, Unsloth 2026.6, OpenAI
  * fine-tuning API), the dataset stats, and DataForge provenance.
  *
@@ -18,7 +18,7 @@ import { TRL_INSTALL_COMMAND } from './trl';
 /** Human-readable framework label (with the pinned version where relevant). */
 export const FRAMEWORK_LABELS: Record<FrameworkId, string> = {
   jsonl: 'OpenAI messages JSONL',
-  axolotl: 'Axolotl 0.17',
+  axolotl: 'Axolotl 0.22',
   trl: 'TRL 1.20',
   'llama-factory': 'LLaMA-Factory 0.9.5',
   'ms-swift': 'MS-SWIFT 4.3',
@@ -188,16 +188,20 @@ function frameworkSection(
       ].join('\n');
     case 'axolotl':
       return [
-        '## Train with Axolotl 0.17',
+        '## Train with Axolotl 0.22',
         '',
         codeBlock(
           'bash',
           [
-            'pip install "axolotl[flash-attn]==0.17.*"',
+            'pip install "axolotl==0.22.*"',
             'axolotl preprocess axolotl.yaml   # optional: tokenize + cache ahead of time',
             'axolotl train axolotl.yaml',
           ].join('\n'),
         ),
+        '',
+        'Axolotl 0.22 needs Python 3.12 or newer; install PyTorch before it. If the config sets',
+        '`attn_implementation: flash_attention_2` and the `flash-attn` package is not installed,',
+        'the first run downloads a prebuilt kernel from the Hugging Face Hub.',
         '',
         'The generated `axolotl.yaml` uses QLoRA defaults (4-bit, r=32, α=64). Adjust',
         '`micro_batch_size` / `gradient_accumulation_steps` for your GPU before training.' +

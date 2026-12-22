@@ -56,7 +56,7 @@ const FRAMEWORKS: { id: FrameworkId; name: string; description: string }[] = [
     name: 'JSONL',
     description: 'OpenAI messages JSONL. Works with every 2026 trainer.',
   },
-  { id: 'axolotl', name: 'Axolotl', description: 'YAML config plus dataset. v0.17' },
+  { id: 'axolotl', name: 'Axolotl', description: 'YAML config plus dataset. v0.22' },
   { id: 'trl', name: 'TRL', description: 'Column-typed JSONL plus train.py. v1.20' },
   {
     id: 'llama-factory',

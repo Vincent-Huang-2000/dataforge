@@ -57,7 +57,7 @@ const candidates = (trending ?? [])
 // Versions the exporters/readme currently advertise. Update together with
 // src/engine/exporters/readme.ts when bumping.
 const SHIPPED = {
-  axolotl: '0.17',
+  axolotl: '0.22',
   trl: '1.20',
   llamafactory: '0.9.5',
   'ms-swift': '4.3',

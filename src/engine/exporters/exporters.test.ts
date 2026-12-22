@@ -399,17 +399,76 @@ describe('axolotl', () => {
     expect(config['chat_template']).toBe('tokenizer_default');
   });
 
-  it('maps dataset types to rl stages with the right user_defined fields', () => {
+  it('maps dataset types to rl stages with user-defined field mappings', () => {
     const dpo = parseYaml(fileContent(bundleFor('axolotl', 'preference'), 'axolotl.yaml')) as Row;
     expect(dpo['rl']).toBe('dpo');
-    expect(dpo['datasets'][0]['field_chosen']).toBe('chosen');
+    expect(dpo['datasets'][0]['type']).toEqual({
+      field_prompt: 'prompt',
+      field_chosen: 'chosen',
+      field_rejected: 'rejected',
+    });
 
     const kto = parseYaml(fileContent(bundleFor('axolotl', 'kto'), 'axolotl.yaml')) as Row;
     expect(kto['rl']).toBe('kto');
-    expect(kto['datasets'][0]['field_label']).toBe('label');
+    expect(kto['datasets'][0]['type']).toEqual({
+      field_prompt: 'prompt',
+      field_completion: 'completion',
+      field_label: 'label',
+    });
 
     const grpo = parseYaml(fileContent(bundleFor('axolotl', 'rl'), 'axolotl.yaml')) as Row;
     expect(grpo['rl']).toBe('grpo');
+    expect(grpo['datasets'][0]).toEqual({ path: './data/train.jsonl', split: 'train' });
+  });
+
+  it('uses current attention and checkpointing keys for every dataset type', () => {
+    for (const type of DATASET_TYPES) {
+      const config = parseYaml(fileContent(bundleFor('axolotl', type), 'axolotl.yaml')) as Row;
+      expect(config['attn_implementation'], type).toBe('flash_attention_2');
+      expect(config['activation_checkpointing'], type).toBe(true);
+      expect(config, type).not.toHaveProperty('flash_attention');
+      expect(config, type).not.toHaveProperty('gradient_checkpointing');
+      expect(config, type).not.toHaveProperty('gemma4_hybrid_attn_impl');
+    }
+  });
+
+  it('leaves attention unset and packing off for models that refuse flash attention', () => {
+    for (const id of [
+      'gemma-3-4b',
+      'gemma-3-12b',
+      'gemma-3-27b',
+      'llama-4-scout',
+      'llama-4-maverick',
+      'deepseek-v3.2',
+      'deepseek-v4-flash',
+      'deepseek-v4-pro',
+      'glm-5',
+      'glm-5.1',
+    ]) {
+      for (const type of ['sft', 'pretrain'] as const) {
+        const bundle = bundleFor('axolotl', type, {}, mustModel(id));
+        const config = parseYaml(fileContent(bundle, 'axolotl.yaml')) as Row;
+        expect(config, id).not.toHaveProperty('attn_implementation');
+        expect(config['sample_packing'], id).toBe(false);
+      }
+    }
+    // Text-only Gemma 3 and other DeepSeek / GLM models do support it.
+    for (const id of ['gemma-3-1b', 'deepseek-v3-0324', 'glm-4.7']) {
+      const bundle = bundleFor('axolotl', 'sft', {}, mustModel(id));
+      const config = parseYaml(fileContent(bundle, 'axolotl.yaml')) as Row;
+      expect(config['attn_implementation'], id).toBe('flash_attention_2');
+      expect(config['sample_packing'], id).toBe(true);
+    }
+  });
+
+  it('turns on hybrid attention for Gemma 4', () => {
+    for (const id of ['gemma-4-e2b', 'gemma-4-12b', 'gemma-4-31b']) {
+      const bundle = bundleFor('axolotl', 'sft', {}, mustModel(id));
+      const config = parseYaml(fileContent(bundle, 'axolotl.yaml')) as Row;
+      expect(config['attn_implementation'], id).toBe('flash_attention_2');
+      expect(config['gemma4_hybrid_attn_impl'], id).toBe(true);
+      expect(config['sample_packing'], id).toBe(true);
+    }
   });
 
   it('flattens preference / kto / rl rows to text columns', () => {
@@ -1128,7 +1187,7 @@ describe('readme', () => {
   it('pins the documented framework versions and commands', () => {
     const cases: [FrameworkId, DatasetType, string[]][] = [
       ['jsonl', 'sft', ['load_dataset', 'data/train.jsonl']],
-      ['axolotl', 'sft', ['Axolotl 0.17', 'axolotl train axolotl.yaml']],
+      ['axolotl', 'sft', ['Axolotl 0.22', 'axolotl==0.22.*', 'axolotl train axolotl.yaml']],
       ['trl', 'sft', ['TRL 1.20', 'trl==1.20.0', 'python train.py', 'SFTTrainer']],
       ['llama-factory', 'sft', ['LLaMA-Factory 0.9.5', 'llamafactory-cli train llamafactory.yaml']],
       ['ms-swift', 'sft', ['ms-swift==4.3', 'swift sft', `--model ${QWEN.hfId}`]],
