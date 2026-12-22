@@ -5,7 +5,8 @@
  * `anthropic-dangerous-direct-browser-access` header (officially supported
  * for BYOK apps). System messages are hoisted into the top-level `system`
  * field, `max_tokens` is always sent (the API requires it) and extended
- * thinking blocks are surfaced as {@link ChatResult.reasoning}.
+ * thinking blocks are surfaced as {@link ChatResult.reasoning}. A reply that
+ * was cut off at `max_tokens` is an error, never a partial result.
  */
 import type { ChatRequest, ChatResult, ProviderConfig, ProviderModel } from '@/engine/types';
 import type { ConnectionTestResult, ProviderAdapter } from './index';
@@ -22,25 +23,39 @@ const ANTHROPIC_BASE = 'https://api.anthropic.com';
 const ANTHROPIC_VERSION = '2023-06-01';
 /** The Messages API requires max_tokens; used when the request omits it. */
 const DEFAULT_MAX_TOKENS = 4096;
+/**
+ * Default for newer Claude models. Claude 5 and later think before answering
+ * unless told otherwise, and thinking counts toward max_tokens even though the
+ * reply does not show it, so 4096 can run out before the answer is finished.
+ */
+const NEWER_CLAUDE_MAX_TOKENS = 16000;
 /** Anthropic has no native JSON mode — emulate it with a system directive. */
 const JSON_MODE_DIRECTIVE =
   'Respond with a single valid JSON object and nothing else — no prose, no code fences.';
 
 /**
- * Claude models that still accept a custom `temperature`: Claude 3 and older,
- * and the Claude 4 family up to 4.6 (with or without a date suffix).
+ * Claude 3 and older, and the Claude 4 family up to 4.6 (with or without a
+ * date suffix). These accept a custom `temperature`, and some of them cap
+ * output well below {@link NEWER_CLAUDE_MAX_TOKENS}.
  */
-const TUNABLE_CLAUDE_ID =
+const OLDER_CLAUDE_ID =
   /claude-(?:[1-3]\b|instant|(?:opus|sonnet|haiku)-4(?:-[0-6])?(?:-\d{8})?$)/i;
 
 /**
- * Claude 4.7 and later (and Mythos Preview) answer any `temperature` other
- * than 1 with a 400 error. Unknown Claude ids count as newer models, so a
- * future release works without a code change. Ids without "claude" come from
- * Anthropic-compatible endpoints and keep the parameter.
+ * True for Claude 4.7 and later, and Mythos Preview. Unknown Claude ids count
+ * as newer models, so a future release works without a code change. Ids without
+ * "claude" come from Anthropic-compatible endpoints and are never "newer".
  */
-function ignoresTemperature(model: string): boolean {
-  return /claude/i.test(model) && !TUNABLE_CLAUDE_ID.test(model);
+function isNewerClaude(model: string): boolean {
+  return /claude/i.test(model) && !OLDER_CLAUDE_ID.test(model);
+}
+
+/** Newer Claude models answer any `temperature` other than 1 with a 400 error. */
+const ignoresTemperature = isNewerClaude;
+
+/** Output cap to send: the caller's value, else the default for the model. */
+function resolveMaxTokens(req: ChatRequest): number {
+  return req.maxTokens ?? (isNewerClaude(req.model) ? NEWER_CLAUDE_MAX_TOKENS : DEFAULT_MAX_TOKENS);
 }
 
 function apiHeaders(config: ProviderConfig): Record<string, string> {
@@ -58,7 +73,7 @@ function buildBody(req: ChatRequest): Record<string, unknown> {
 
   const body: Record<string, unknown> = {
     model: req.model,
-    max_tokens: req.maxTokens ?? DEFAULT_MAX_TOKENS,
+    max_tokens: resolveMaxTokens(req),
     messages: req.messages
       .filter((m) => m.role !== 'system')
       .map((m) => ({ role: m.role, content: m.content })),
@@ -107,6 +122,12 @@ async function chat(config: ProviderConfig, req: ChatRequest): Promise<ChatResul
     body: JSON.stringify(buildBody(req)),
     signal: req.signal,
   });
+  // Throwing here keeps a partial answer out of the response cache and the dataset.
+  if (asRecord(data)?.['stop_reason'] === 'max_tokens') {
+    throw new Error(
+      `Anthropic: the reply was cut off at the limit of ${resolveMaxTokens(req)} output tokens.`,
+    );
+  }
   return parseResult(data);
 }
 

@@ -909,6 +909,43 @@ describe('buildPreferencePairs', () => {
     expect(db.exampleRows.get(example.id)?.messages).toHaveLength(3);
   });
 
+  it('neither caches nor saves a Claude candidate that was cut off', async () => {
+    const example = sourceExample();
+    const db = memoryDb([example]);
+    // Candidates are cut off; the ranking call would succeed if it were reached.
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const ranking = String(init.body).includes('Rank ALL candidates');
+      const text = ranking
+        ? JSON.stringify({ ranking: [1, 2], tie: false, rationale: 'judged' })
+        : `cut-off answer ${fetchMock.mock.calls.length}`;
+      return new Response(
+        JSON.stringify({
+          content: [{ type: 'text', text }],
+          stop_reason: ranking ? 'end_turn' : 'max_tokens',
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const job = await buildPreferencePairs({
+        projectId: 'proj-1',
+        exampleIds: [example.id],
+        provider: { id: 'anthropic', apiKey: 'test-key', enabled: true },
+        model: 'claude-sonnet-5-6',
+        candidates: 2,
+        dbOverride: db,
+      }).promise;
+
+      expect(job.status).toBe('failed');
+      expect(job.error).toMatch(/cut off at the limit of \d+ output tokens/);
+      expect(db.exampleRows.size).toBe(1); // only the source example
+      expect(db.cacheRows.size).toBe(0);
+      expect(fetchMock).toHaveBeenCalledTimes(2); // the retry sends a new request
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('skips pair creation when the judge flags a tie', async () => {
     const example = sourceExample();
     const db = memoryDb([example]);
