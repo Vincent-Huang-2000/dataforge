@@ -23,14 +23,17 @@ const MODEL_PLACEHOLDER = 'REPLACE_WITH_BASE_MODEL';
  * Install command for the generated `train.py`, shared by the script header
  * and the bundle README. The script passes the warmup ratio as a fractional
  * `warmup_steps`, which transformers reads as a ratio from 5.2; Unsloth
- * 2026.12 also accepts transformers 4.x, hence the explicit floor.
+ * 2026.12 also accepts transformers 4.x, hence the explicit floor. It accepts
+ * old TRL releases too, but KTOTrainer silently ignores the `tools` column
+ * before TRL 1.8.
  */
-export const UNSLOTH_INSTALL_COMMAND = 'pip install "unsloth==2026.12.*" "transformers>=5.2"';
+export const UNSLOTH_INSTALL_COMMAND =
+  'pip install "unsloth==2026.12.*" "transformers>=5.2" "trl>=1.8"';
 
 /**
  * Dataset rows for Unsloth — the TRL 1.20 column taxonomy (Unsloth's trainers
- * are TRL trainers under the hood), except that `tools` travels as a JSON
- * string. `load_dataset("json")` can merge the parameter schemas of all rows
+ * are TRL trainers under the hood), except that SFT `tools` are a JSON string
+ * here too. `load_dataset("json")` can merge the parameter schemas of all rows
  * into one struct and fill the gaps with nulls, which the chat template would
  * then print into the prompt. A string column reaches `to_text` unchanged.
  */
@@ -39,7 +42,7 @@ export function buildUnslothRows(
   ctx: RenderContext,
 ): Record<string, unknown>[] {
   return buildTrlRows(examples, ctx).map((row) =>
-    row['tools'] === undefined ? row : { ...row, tools: JSON.stringify(row['tools']) },
+    Array.isArray(row['tools']) ? { ...row, tools: JSON.stringify(row['tools']) } : row,
   );
 }
 

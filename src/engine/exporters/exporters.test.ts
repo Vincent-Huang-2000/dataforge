@@ -737,14 +737,15 @@ describe('ms-swift', () => {
 // ---------------------------------------------------------------------------
 
 describe('unsloth', () => {
-  it('emits the TRL data rows, with tools as a JSON string', () => {
+  it('emits the TRL data rows, with SFT tools as a JSON string', () => {
     for (const type of DATASET_TYPES) {
-      const decoded = rows(bundleFor('unsloth', type)).map((row) => {
-        if (!('tools' in row)) return row;
-        expect(typeof row['tools'], type).toBe('string');
-        return { ...row, tools: JSON.parse(row['tools']) as Row[] };
-      });
-      expect(decoded, type).toEqual(rows(bundleFor('trl', type)));
+      const unsloth = rows(bundleFor('unsloth', type));
+      if (type === 'sft') {
+        const row = unsloth[1]!;
+        expect(typeof row['tools']).toBe('string');
+        row['tools'] = JSON.parse(row['tools']) as Row[];
+      }
+      expect(unsloth, type).toEqual(rows(bundleFor('trl', type)));
     }
   });
 
@@ -803,6 +804,8 @@ describe('unsloth', () => {
         const install = content.split('\n').find((line) => line.includes('pip install'));
         expect(install, type).toContain('"unsloth==2026.12.*"');
         expect(install, type).toContain('"transformers>=5.2"');
+        // KTOTrainer reads the tools column from TRL 1.8.
+        expect(install, type).toContain('"trl>=1.8"');
       }
     }
   });
@@ -1197,6 +1200,34 @@ function expectedAfterRoundTrip(
 }
 
 describe('export → import round trip', () => {
+  it('keeps preference and KTO tool definitions for TRL and Unsloth', async () => {
+    const tools = sftExamples()[1]!.tools!;
+    for (const framework of ['trl', 'unsloth'] as const) {
+      for (const type of ['preference', 'kto'] as const) {
+        const label = `${framework} × ${type}`;
+        const [example] = examplesFor(type);
+        const bundle = buildExportBundle(
+          [{ ...example!, tools }, example!],
+          makeOptions({ framework, datasetType: type }),
+          QWEN,
+        );
+        const [withTools, plain] = rows(bundle);
+        expect(JSON.parse(withTools!['tools']), label).toEqual([
+          { type: 'function', function: tools[0] },
+        ]);
+        expect(plain, label).not.toHaveProperty('tools');
+        const { examples: imported } = await reimport(bundle);
+        expect(
+          imported.map((ex) => [ex.type, ex.tools]),
+          label,
+        ).toEqual([
+          [type, tools],
+          [type, undefined],
+        ]);
+      }
+    }
+  });
+
   for (const [framework, types] of SUPPORTED) {
     for (const type of types) {
       it(`${framework} × ${type}: re-imports the exported examples`, async () => {

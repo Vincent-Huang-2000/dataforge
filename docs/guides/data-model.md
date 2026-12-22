@@ -168,7 +168,7 @@ pretrain 选择"单条 assistant 消息"而非独立 `text` 字段，是为了�
 
 - 未知角色：`normalizeRole` **抛错**，该行被跳过并计入 `ImportResult.errors`（上限 `MAX_IMPORT_ERRORS = 20`）。
 - 思维链来源字段：`reasoning` / `reasoning_content` / `thinking`（`REASONING_FIELDS`）；content 内嵌的 `<think>…</think>`、`<seed:think>…</seed:think>`、`[THINK]…[/THINK]` 块（导出端会写出的全部内联分隔符）经 `extractThink` 拆分为独立 `reasoning`。
-- 工具：tool 轮缺少 `tool_call_id` 时（LLaMA-Factory、ShareGPT 不带 call id），`linkToolResults` 按顺序关联到前一条 assistant 的 tool call；行级 `tools` 也接受 JSON 字符串（MS-SWIFT、LLaMA-Factory、Unsloth 的写法）。
+- 工具：tool 轮缺少 `tool_call_id` 时（LLaMA-Factory、ShareGPT 不带 call id），`linkToolResults` 按顺序关联到前一条 assistant 的 tool call；行级 `tools` 也接受 JSON 字符串（MS-SWIFT、LLaMA-Factory、Unsloth，以及 TRL 的 DPO / KTO 导出的写法）。
 - 反向映射 `SHAREGPT_FROM`（导出 ShareGPT 时）：`developer → system`、`user → human`、`assistant → gpt`、`tool → observation`。
 - 原始文本 → pretrain：`detection.ts` 把纯字符串行、单字符串字段行，以及含 `text`/`content` 字符串字段的多列行（`TEXT_FIELDS`，预训练语料常带 `id`/`url`/`meta` 等列）判为 `text` 格式，`convertTextRow` 产出 `type: 'pretrain'` 的单条 assistant 消息。`convertOpenAiRow` 把"仅一条不带 reasoning/toolCalls/tools 的 assistant 消息"（MS-SWIFT 预训练格式）也识别为 pretrain，保证导出可往返。
 - 各框架导出格式的回读（`detection.ts` 的 `classifyRow`）：OpenAI FT DPO（`input.messages` + `preferred_output` / `non_preferred_output`）与 MS-SWIFT DPO（`messages` 末尾的 assistant 轮即 chosen + 扁平的 `rejected_response`）→ `dpo-pairs`；TRL KTO（消息数组 `prompt`）与 MS-SWIFT / LLaMA-Factory KTO（`messages` 末尾的 assistant 轮即 completion + `label`）→ `kto-unpaired`；GRPO 的 prompt + answer 行（`resolveRlAnswerField`）→ `prompt-answer` → `rl`，MS-SWIFT RL（`messages` + `solution`）的 `solution` 也作为 `answer`。"末尾连续 assistant 轮即回复"由 `splitTrailingReply` 拆分。

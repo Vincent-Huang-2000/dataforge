@@ -33,12 +33,24 @@ export const TRL_INSTALL_COMMAND =
   'pip install "trl==1.20.0" "transformers>=5.2" peft datasets accelerate';
 
 /**
+ * `tools` column for preference and KTO rows: a JSON string, which TRL decodes
+ * itself. `load_dataset("json")` may reject or null-pad a nested column when
+ * the tool schemas differ between rows; a string is left alone.
+ */
+function toolsColumn(ex: Example): { tools?: string } {
+  const tools = renderToolDefinitions(ex.tools);
+  return tools === undefined ? {} : { tools: JSON.stringify(tools) };
+}
+
+/**
  * Dataset rows per the TRL 1.20 taxonomy:
  * - sft        → { messages, tools? }                        (conversational)
- * - preference → { prompt: msgs, chosen: msgs, rejected: msgs }
- * - kto        → { prompt: msgs, completion: msgs, label }   (unpaired)
+ * - preference → { prompt: msgs, chosen: msgs, rejected: msgs, tools? }
+ * - kto        → { prompt: msgs, completion: msgs, label, tools? } (unpaired)
  * - rl         → { prompt: msgs, answer }                    (GRPO / RLVR)
  * - pretrain   → { text }                                    (language modeling)
+ *
+ * RL rows carry no tools: GRPOTrainer takes callables, not schemas from the data.
  */
 export function buildTrlRows(examples: Example[], ctx: RenderContext): Record<string, unknown>[] {
   switch (ctx.options.datasetType) {
@@ -54,12 +66,14 @@ export function buildTrlRows(examples: Example[], ctx: RenderContext): Record<st
         prompt: renderMessages(ex.messages, ctx, { context: 'prompt' }),
         chosen: renderMessages(ex.chosen ?? [], ctx),
         rejected: renderMessages(ex.rejected ?? [], ctx),
+        ...toolsColumn(ex),
       }));
     case 'kto':
       return examples.map((ex) => ({
         prompt: renderMessages(ex.messages, ctx, { context: 'prompt' }),
         completion: renderMessages(ex.completion ?? [], ctx),
         label: ex.label ?? true,
+        ...toolsColumn(ex),
       }));
     case 'rl':
       return examples.map((ex) => ({
