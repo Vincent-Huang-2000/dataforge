@@ -26,6 +26,23 @@ const DEFAULT_MAX_TOKENS = 4096;
 const JSON_MODE_DIRECTIVE =
   'Respond with a single valid JSON object and nothing else — no prose, no code fences.';
 
+/**
+ * Claude models that still accept a custom `temperature`: Claude 3 and older,
+ * and the Claude 4 family up to 4.6 (with or without a date suffix).
+ */
+const TUNABLE_CLAUDE_ID =
+  /claude-(?:[1-3]\b|instant|(?:opus|sonnet|haiku)-4(?:-[0-6])?(?:-\d{8})?$)/i;
+
+/**
+ * Claude 4.7 and later (and Mythos Preview) answer any `temperature` other
+ * than 1 with a 400 error. Unknown Claude ids count as newer models, so a
+ * future release works without a code change. Ids without "claude" come from
+ * Anthropic-compatible endpoints and keep the parameter.
+ */
+function ignoresTemperature(model: string): boolean {
+  return /claude/i.test(model) && !TUNABLE_CLAUDE_ID.test(model);
+}
+
 function apiHeaders(config: ProviderConfig): Record<string, string> {
   return {
     'x-api-key': config.apiKey,
@@ -48,7 +65,7 @@ function buildBody(req: ChatRequest): Record<string, unknown> {
   };
   if (systemParts.length > 0) body['system'] = systemParts.join('\n\n');
   // Anthropic rejects temperature > 1.0 (the UI slider goes up to 1.2).
-  if (typeof req.temperature === 'number') {
+  if (typeof req.temperature === 'number' && !ignoresTemperature(req.model)) {
     body['temperature'] = Math.min(req.temperature, 1);
   }
   return body;
@@ -124,6 +141,7 @@ export const anthropicAdapter: ProviderAdapter = {
   label: 'Anthropic',
   needsKey: true,
   defaultBaseUrl: ANTHROPIC_BASE,
+  ignoresTemperature,
   chat,
   listModels,
   testConnection,

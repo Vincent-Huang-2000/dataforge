@@ -14,6 +14,7 @@ import { Sparkles } from 'lucide-react';
 import type { Job } from '@/engine/types';
 import { generateSynthetic, type SyntheticTechnique } from '@/lib/ai/generate';
 import { projectPath } from '@/lib/projectRoute';
+import { getAdapter } from '@/lib/providers';
 import { cn, fmtNum } from '@/lib/utils';
 import type { ProviderSelection } from '@/components/shared/ProviderModelPicker';
 import { Button } from '@/components/ui/Button';
@@ -38,6 +39,7 @@ export function SyntheticSection({
 }) {
   const countId = useId();
   const tempId = useId();
+  const tempNoteId = useId();
   const topicId = useId();
   const seedsRef = useRef<TargetPickerHandle>(null);
 
@@ -50,6 +52,8 @@ export function SyntheticSection({
 
   const ready = provider !== null && provider.model.trim() !== '';
   const locked = !ready || busy;
+  const temperatureIgnored =
+    ready && (getAdapter(provider.providerId).ignoresTemperature?.(provider.model) ?? false);
   const needsSeeds = technique === 'self-instruct' || technique === 'evol-instruct';
   const needsTopic = technique === 'persona' || technique === 'magpie-style';
 
@@ -182,7 +186,7 @@ export function SyntheticSection({
                 Temperature
               </Label>
               <span className="text-ink font-mono text-xs tabular-nums">
-                {temperature.toFixed(2)}
+                {temperatureIgnored ? '—' : temperature.toFixed(2)}
               </span>
             </div>
             <input
@@ -193,9 +197,15 @@ export function SyntheticSection({
               step={0.05}
               value={temperature}
               onChange={(e) => setTemperature(Number(e.target.value))}
-              disabled={locked}
+              disabled={locked || temperatureIgnored}
+              aria-describedby={temperatureIgnored ? tempNoteId : undefined}
               className="accent-accent mt-3 block w-full cursor-pointer disabled:opacity-45"
             />
+            {temperatureIgnored && (
+              <p id={tempNoteId} className="text-ink-faint mt-1.5 text-xs">
+                This model does not accept a custom temperature.
+              </p>
+            )}
           </div>
         </div>
 

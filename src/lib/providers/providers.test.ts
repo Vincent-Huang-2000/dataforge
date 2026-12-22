@@ -421,6 +421,39 @@ describe('anthropic adapter', () => {
     expect(lastBody()['temperature']).toBe(1);
   });
 
+  it.each([
+    'claude-opus-4-7',
+    'claude-opus-4-8',
+    'claude-sonnet-5',
+    'claude-sonnet-5-6',
+    'claude-haiku-5-5',
+    'claude-fable-5-2',
+    'claude-mythos-preview',
+    'claude-some-future-model',
+  ])('omits temperature for %s, which rejects custom values', async (model) => {
+    for (const temperature of [0, 0.8]) {
+      fetchMock.mockResolvedValueOnce(jsonResponse(textPayload('ok')));
+      await adapter.chat(config('anthropic'), request({ model, temperature }));
+      expect(lastBody()).not.toHaveProperty('temperature');
+    }
+    expect(adapter.ignoresTemperature?.(model)).toBe(true);
+  });
+
+  it.each([
+    'claude-3-5-sonnet-20241022',
+    'claude-3-haiku-20240307',
+    'claude-opus-4-20250514',
+    'claude-sonnet-4-5',
+    'claude-haiku-4-5-20251001',
+    'claude-opus-4-6',
+    'third-party-model',
+  ])('keeps temperature for %s, including 0', async (model) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(textPayload('ok')));
+    await adapter.chat(config('anthropic'), request({ model, temperature: 0 }));
+    expect(lastBody()['temperature']).toBe(0);
+    expect(adapter.ignoresTemperature?.(model)).toBe(false);
+  });
+
   it('emulates jsonMode via a system directive', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(textPayload('{}')));
     await adapter.chat(
