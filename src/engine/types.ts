@@ -339,7 +339,7 @@ export interface ImportResult {
 export type FrameworkId =
   | 'jsonl' // canonical OpenAI messages JSONL (universal)
   | 'axolotl' // 0.17+: chat_template YAML + JSONL
-  | 'trl' // 1.5+: column-typed JSONL + python script
+  | 'trl' // 1.20: column-typed JSONL + python script
   | 'llama-factory' // 0.9.5: dataset_info.json + data file
   | 'ms-swift' // 4.3: messages JSONL with swift keys
   | 'unsloth' // 2026.x: python notebook-style script

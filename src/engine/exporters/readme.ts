@@ -3,7 +3,7 @@
  *
  * Every bundle ships a `README.md` with install + train instructions pinned to
  * the framework versions the configs were generated for (Axolotl 0.17,
- * TRL 1.5.1, LLaMA-Factory 0.9.5, MS-SWIFT 4.3, Unsloth 2026.6, OpenAI
+ * TRL 1.20, LLaMA-Factory 0.9.5, MS-SWIFT 4.3, Unsloth 2026.6, OpenAI
  * fine-tuning API), the dataset stats, and DataForge provenance.
  *
  * Runtime-environment agnostic: no DOM, no React.
@@ -19,7 +19,7 @@ import { TRL_INSTALL_COMMAND } from './trl';
 export const FRAMEWORK_LABELS: Record<FrameworkId, string> = {
   jsonl: 'OpenAI messages JSONL',
   axolotl: 'Axolotl 0.17',
-  trl: 'TRL 1.5.1',
+  trl: 'TRL 1.20',
   'llama-factory': 'LLaMA-Factory 0.9.5',
   'ms-swift': 'MS-SWIFT 4.3',
   unsloth: 'Unsloth 2026.6',
@@ -107,7 +107,7 @@ function trlTrainerName(type: DatasetType): string {
     case 'preference':
       return 'DPOTrainer';
     case 'kto':
-      return 'KTOTrainer (from `trl.experimental.kto` as of TRL 1.5)';
+      return 'KTOTrainer';
     case 'rl':
       return 'GRPOTrainer';
     case 'pretrain':
@@ -207,7 +207,7 @@ function frameworkSection(
       ].join('\n');
     case 'trl':
       return [
-        '## Train with TRL 1.5.1',
+        '## Train with TRL 1.20',
         '',
         codeBlock('bash', [TRL_INSTALL_COMMAND, 'python train.py'].join('\n')),
         '',

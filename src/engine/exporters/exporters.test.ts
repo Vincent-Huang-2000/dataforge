@@ -477,22 +477,33 @@ describe('trl', () => {
     expect(sft).toContain(`MODEL_ID = "${QWEN.hfId}"`);
     expect(sft).toContain('SFTTrainer');
     expect(fileContent(bundleFor('trl', 'preference'), 'train.py')).toContain('DPOTrainer');
-    expect(fileContent(bundleFor('trl', 'kto'), 'train.py')).toContain('trl.experimental.kto');
+    const kto = fileContent(bundleFor('trl', 'kto'), 'train.py');
+    expect(kto).toContain('from trl import KTOConfig, KTOTrainer');
+    expect(kto).not.toContain('trl.experimental');
     const rl = fileContent(bundleFor('trl', 'rl'), 'train.py');
     expect(rl).toContain('GRPOTrainer');
     expect(rl).toContain('reward_exact_answer');
   });
 
-  it('caps transformers below 5.15, which removed warmup_ratio, in every install command', () => {
+  it('passes the warmup ratio as fractional warmup_steps and requires transformers 5.2+', () => {
     for (const type of ['sft', 'preference', 'kto', 'rl', 'pretrain'] as const) {
       const bundle = bundleFor('trl', type);
       const script = fileContent(bundle, 'train.py');
-      expect(script, type).toContain('warmup_ratio=0.1');
+      expect(script, type).toContain('warmup_steps=0.1');
+      expect(script, type).not.toContain('warmup_ratio');
       for (const content of [script, fileContent(bundle, 'README.md')]) {
         const install = content.split('\n').find((line) => line.includes('pip install'));
-        expect(install, type).toContain('"trl==1.5.1"');
-        expect(install, type).toContain('"transformers<5.15"');
+        expect(install, type).toContain('"trl==1.20.0"');
+        expect(install, type).toContain('"transformers>=5.2"');
       }
+    }
+  });
+
+  it('leaves out gradient_checkpointing, which TRL turns on by default', () => {
+    for (const type of DATASET_TYPES) {
+      expect(fileContent(bundleFor('trl', type), 'train.py'), type).not.toContain(
+        'gradient_checkpointing',
+      );
     }
   });
 });
@@ -1118,7 +1129,7 @@ describe('readme', () => {
     const cases: [FrameworkId, DatasetType, string[]][] = [
       ['jsonl', 'sft', ['load_dataset', 'data/train.jsonl']],
       ['axolotl', 'sft', ['Axolotl 0.17', 'axolotl train axolotl.yaml']],
-      ['trl', 'sft', ['trl==1.5.1', 'python train.py', 'SFTTrainer']],
+      ['trl', 'sft', ['TRL 1.20', 'trl==1.20.0', 'python train.py', 'SFTTrainer']],
       ['llama-factory', 'sft', ['LLaMA-Factory 0.9.5', 'llamafactory-cli train llamafactory.yaml']],
       ['ms-swift', 'sft', ['ms-swift==4.3', 'swift sft', `--model ${QWEN.hfId}`]],
       ['ms-swift', 'preference', ['swift rlhf --rlhf_type dpo']],
