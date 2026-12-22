@@ -482,6 +482,19 @@ describe('trl', () => {
     expect(rl).toContain('GRPOTrainer');
     expect(rl).toContain('reward_exact_answer');
   });
+
+  it('caps transformers below 5.15, which removed warmup_ratio, in every install command', () => {
+    for (const type of ['sft', 'preference', 'kto', 'rl', 'pretrain'] as const) {
+      const bundle = bundleFor('trl', type);
+      const script = fileContent(bundle, 'train.py');
+      expect(script, type).toContain('warmup_ratio=0.1');
+      for (const content of [script, fileContent(bundle, 'README.md')]) {
+        const install = content.split('\n').find((line) => line.includes('pip install'));
+        expect(install, type).toContain('"trl==1.5.1"');
+        expect(install, type).toContain('"transformers<5.15"');
+      }
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
