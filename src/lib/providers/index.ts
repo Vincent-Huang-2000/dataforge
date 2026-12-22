@@ -42,6 +42,8 @@ export interface ProviderAdapter {
   needsKey: boolean;
   /** Base URL used when ProviderConfig.baseUrl is not set. */
   defaultBaseUrl: string;
+  /** True when the adapter drops `temperature` because the model rejects it. */
+  ignoresTemperature?(model: string): boolean;
   /** Run a single non-streaming chat completion. */
   chat(config: ProviderConfig, req: ChatRequest): Promise<ChatResult>;
   /** List chat-capable models offered by the provider. */

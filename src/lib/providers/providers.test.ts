@@ -421,6 +421,78 @@ describe('anthropic adapter', () => {
     expect(lastBody()['temperature']).toBe(1);
   });
 
+  it.each([
+    'claude-opus-4-7',
+    'claude-opus-4-8',
+    'claude-sonnet-5',
+    'claude-sonnet-5-6',
+    'claude-haiku-5-5',
+    'claude-fable-5-2',
+    'claude-mythos-preview',
+    'claude-some-future-model',
+  ])('omits temperature for %s, which rejects custom values', async (model) => {
+    for (const temperature of [0, 0.8]) {
+      fetchMock.mockResolvedValueOnce(jsonResponse(textPayload('ok')));
+      await adapter.chat(config('anthropic'), request({ model, temperature }));
+      expect(lastBody()).not.toHaveProperty('temperature');
+    }
+    expect(adapter.ignoresTemperature?.(model)).toBe(true);
+  });
+
+  it.each([
+    'claude-3-5-sonnet-20241022',
+    'claude-3-haiku-20240307',
+    'claude-opus-4-20250514',
+    'claude-sonnet-4-5',
+    'claude-haiku-4-5-20251001',
+    'claude-opus-4-6',
+    'third-party-model',
+  ])('keeps temperature for %s, including 0', async (model) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(textPayload('ok')));
+    await adapter.chat(config('anthropic'), request({ model, temperature: 0 }));
+    expect(lastBody()['temperature']).toBe(0);
+    expect(adapter.ignoresTemperature?.(model)).toBe(false);
+  });
+
+  it.each([
+    ['claude-sonnet-5-6', 16000],
+    ['claude-mythos-preview', 16000],
+    ['claude-some-future-model', 16000],
+    ['claude-sonnet-4-6', 4096],
+    ['claude-3-haiku-20240307', 4096],
+    ['third-party-model', 4096],
+  ])('defaults max_tokens for %s to %i', async (model, expected) => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(textPayload('ok')));
+    await adapter.chat(config('anthropic'), request({ model }));
+    expect(lastBody()['max_tokens']).toBe(expected);
+  });
+
+  it('lets an explicit maxTokens override the default of newer models', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(textPayload('ok')));
+    await adapter.chat(
+      config('anthropic'),
+      request({ model: 'claude-sonnet-5-6', maxTokens: 1024 }),
+    );
+    expect(lastBody()['max_tokens']).toBe(1024);
+  });
+
+  it('rejects a reply that stopped at the output token limit', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ ...textPayload('half an ans'), stop_reason: 'max_tokens' }),
+    );
+    await expect(
+      adapter.chat(config('anthropic'), request({ model: 'claude-sonnet-5-6' })),
+    ).rejects.toThrow(/cut off at the limit of 16000 output tokens/);
+  });
+
+  it('accepts a reply that ended normally', async () => {
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ ...textPayload('done'), stop_reason: 'end_turn' }),
+    );
+    const result = await adapter.chat(config('anthropic'), request());
+    expect(result.content).toBe('done');
+  });
+
   it('emulates jsonMode via a system directive', async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(textPayload('{}')));
     await adapter.chat(

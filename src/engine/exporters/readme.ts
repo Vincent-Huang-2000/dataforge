@@ -13,6 +13,7 @@ import type { DatasetType, ExportOptions, FrameworkId, ModelInfo, SplitName } fr
 import { SPLITS } from '@/engine/types';
 import type { RenderContext } from './jsonl';
 import { buildMsSwiftCommand } from './msSwift';
+import { TRL_INSTALL_COMMAND } from './trl';
 
 /** Human-readable framework label (with the pinned version where relevant). */
 export const FRAMEWORK_LABELS: Record<FrameworkId, string> = {
@@ -208,10 +209,7 @@ function frameworkSection(
       return [
         '## Train with TRL 1.5.1',
         '',
-        codeBlock(
-          'bash',
-          ['pip install "trl==1.5.1" peft datasets accelerate', 'python train.py'].join('\n'),
-        ),
+        codeBlock('bash', [TRL_INSTALL_COMMAND, 'python train.py'].join('\n')),
         '',
         `The generated \`train.py\` runs ${trlTrainerName(options.datasetType)} with a peft LoRA`,
         'adapter over the exported JSONL.',
