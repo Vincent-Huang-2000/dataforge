@@ -2,6 +2,8 @@
 
 > 本文档面向 AI Coding Agent：定位正确修改范围、遵循既有模式、避免破坏架构边界。以源码为准，本文是导航缓存。
 
+> **开始设计、计划或实现前，先读 [`.specify/memory/constitution.md`](.specify/memory/constitution.md)（项目章程）并遵守其原则。** 变更与章程冲突时，修改方案或先提请维护者修订章程，不得自行豁免。
+
 ## Project Overview
 
 DataForge Studio V2 —— 微调数据集工作台。纯浏览器端静态 SPA，**无服务器、无账号、无上传**，数据永不离开用户机器。
@@ -58,8 +60,12 @@ src/
 ├─ App.tsx       路由表 + 全局外壳
 └─ landing.ts    着陆页入口（仅自托管字体，无 React 逻辑）
 scripts/         check-registry.mjs（模型注册表 freshness 检查）
-docs/            截图；guides/ 开发者指南（见「Developer Docs」节）
-.github/         workflows（deploy / registry-check / registry-update）+ dependabot
+docs/            guides/ 开发者指南（见「Developer Docs」节）；
+                 superpowers/ 历史设计与计划（只读存档）；截图
+specs/           Spec Kit 功能文档，每个功能一个目录；001 的 contracts/examples/ 由
+                 projectFileV1 / projectPackageInterop 测试读取，勿删
+.specify/        Spec Kit 模板、脚本、配置与项目章程；命令见 .claude/skills/speckit-*
+.github/         workflows/quality.yml（唯一的 CI：lint / format:check / typecheck / test / build）
 ```
 
 ## Developer Docs（docs/guides/）
@@ -127,7 +133,7 @@ node scripts/check-registry.mjs   # 模型注册表 freshness 报告（无需 AP
 - **TypeScript**：`strict` + `noUnusedLocals` + `noUnusedParameters` + `verbatimModuleSyntax`（import type 强制）+ `moduleResolution: bundler`
 - **构建**：Vite 8；生产 `base = /dataforge/`（可用 `DATAFORGE_BASE` 覆盖）；`build.target: es2022`
 - **双入口**：`index.html`（营销着陆页，挂 `/src/landing.ts`）+ `app.html`（SPA，挂 `/src/main.tsx`）——改路由/脚本挂载点注意区分二者
-- **部署**：GitHub Pages（Hash 路由 + `public/.nojekyll`），`dist/` 为产物
+- **部署**：无自动部署；`dist/` 为静态产物，已适配 GitHub Pages（Hash 路由 + `public/.nojekyll`）
 - **UI**：Tailwind v4（`@tailwindcss/vite`）；Radix UI 原语 + `components/ui` 自建设计系统（`cn = clsx + twMerge` 在 `lib/utils.ts`）
 
 ## Testing & QA
@@ -147,7 +153,7 @@ node scripts/check-registry.mjs   # 模型注册表 freshness 报告（无需 AP
 - 数据写经 `mutations.ts`、读经 `hooks.ts`，勿绕过直接操作 db（除已存在的 db 便捷函数）
 - API key 存 IndexedDB（`settings` 表），**绝不存 localStorage**
 - `scripts/check-registry.mjs` 的 `SHIPPED` 映射与 `src/engine/exporters/readme.ts` 的框架版本号必须**同步更新**（脚本内注释「Update together」）
-- 修改导出器/注册表会触发 CI 月度报告；`registry-update.yml` 依赖可选 `ANTHROPIC_API_KEY` secret
+- 模型注册表检查不在 CI 中；修改导出器/注册表前手动运行 `node scripts/check-registry.mjs`
 - 自定义错误类继承 `Error` 并设 `name`（`HfHubError`、`UnsupportedExportError`、`ProviderHttpError`）；UI 层统一 `toast.error(err instanceof Error ? err.message : '...')`
 - 批作业单条失败重试一次，二次失败计入 `failed` 但不中断整个 job
 - 新 AI 操作必须保留注入 seam：接受 `ChatFn`/`MinimalDb` 参数替代真实网络/IndexedDB（供单测用）
